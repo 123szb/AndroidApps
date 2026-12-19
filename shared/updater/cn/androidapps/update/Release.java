@@ -12,10 +12,10 @@ import java.util.regex.*;
 import java.util.function.IntConsumer;
 
 final class Release {
-    private static final String API = "https://api.github.com/repos/123szb/AndroidApps/releases/";
+    private static final String BASE = "https://github.com/123szb/AndroidApps/releases/latest/download/";
     private static final int MAX_SIZE = 256 * 1024 * 1024;
     final int code, bytes;
-    final long id;
+    final String fileName;
     final String version, digest;
 
     static class Problem extends IOException {
@@ -25,17 +25,17 @@ final class Release {
     private Release(Matcher match, JSONObject asset) throws Exception {
         code = Integer.parseInt(match.group(1));
         version = match.group(2);
-        id = asset.getLong("id");
+        fileName = match.group();
         long size = asset.getLong("size");
         String hash = asset.optString("digest");
-        if (id <= 0 || size <= 0 || size > MAX_SIZE || !hash.matches("sha256:[0-9a-f]{64}"))
+        if (size <= 0 || size > MAX_SIZE || !hash.matches("sha256:[0-9a-f]{64}"))
             throw new Problem("发布包大小或校验信息异常，已停止。");
         bytes = (int)size;
         digest = hash.substring(7);
     }
 
-    private static HttpURLConnection open(String path, String token, boolean binary) throws IOException {
-        URL url = new URL(API + path);
+    private static HttpURLConnection open(String path) throws IOException {
+        URL url = new URL(BASE + path);
         for (int hop=0; hop<4; hop++) {
             HttpURLConnection c = (HttpURLConnection)url.openConnection();
             c.setInstanceFollowRedirects(false);
@@ -43,28 +43,25 @@ final class Release {
             c.setConnectTimeout(15000);
             c.setReadTimeout(30000);
             c.setRequestProperty("User-Agent","AndroidApps-Updater");
-            c.setRequestProperty("Accept",binary ? "application/octet-stream" : "application/vnd.github+json");
-            // GitHub redirects asset downloads to a signed CDN URL. Never forward credentials.
-            if (hop == 0) c.setRequestProperty("Authorization","Bearer " + token);
             int status = c.getResponseCode();
             if (status == 200) return c;
             String redirect = c.getHeaderField("Location");
             c.disconnect();
-            if (binary && status>=300 && status<400 && redirect!=null) {
+            if (status>=300 && status<400 && redirect!=null) {
                 url = new URL(url,redirect);
-                if ("https".equals(url.getProtocol()) && url.getHost().endsWith(".githubusercontent.com")
+                if ("https".equals(url.getProtocol()) && (url.getHost().equals("github.com") || url.getHost().endsWith(".githubusercontent.com"))
                         && url.getUserInfo()==null) continue;
                 throw new Problem("下载地址不受信任。");
             }
             if (status==401 || status==403 || status==404)
-                throw new Problem("无法读取私有发布页。请检查令牌有效期、仓库选择和 Contents 只读权限。");
+                throw new Problem("暂时无法读取公开发布文件，请稍后重试。");
             throw new Problem("GitHub 暂时无法访问（HTTP " + status + "）。");
         }
         throw new Problem("下载跳转过多，请稍后重试。");
     }
 
-    static Release latest(String pkg, String token) throws Exception {
-        HttpURLConnection c = open("latest",token,false);
+    static Release latest(String pkg) throws Exception {
+        HttpURLConnection c = open("updates.json");
         ByteArrayOutputStream data = new ByteArrayOutputStream();
         try (InputStream input = c.getInputStream()) {
             byte[] buf = new byte[8192];
@@ -116,7 +113,7 @@ final class Release {
             throw new Problem("包名、版本或签名不匹配，已拒绝安装。请勿卸载旧版。");
     }
 
-    void download(Context context, String token, IntConsumer progress) throws Exception {
+    void download(Context context, IntConsumer progress) throws Exception {
         File target=ApkProvider.apk(context,digest);
         File[] old=context.getCacheDir().listFiles((dir,name)->name.matches("update-[a-f0-9]{64}[.]apk"));
         if(old!=null) for(File file:old) if(!file.equals(target)) file.delete();
@@ -126,7 +123,7 @@ final class Release {
         }
         File tmp=File.createTempFile("update-", ".apk",context.getCacheDir());
         try {
-            HttpURLConnection c=open("assets/"+id,token,true);
+            HttpURLConnection c=open(fileName);
             try (InputStream in=c.getInputStream(); FileOutputStream out=new FileOutputStream(tmp)) {
                 byte[] buf=new byte[65536];
                 int total=0, last=-1;

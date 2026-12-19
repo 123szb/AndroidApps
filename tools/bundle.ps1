@@ -9,6 +9,7 @@ $apps = [ordered]@{
     LiuYing = '流影'
 }
 New-Item -ItemType Directory -Force dist | Out-Null
+$assets = [Collections.Generic.List[object]]::new()
 $paths = foreach ($app in $apps.GetEnumerator()) {
     $gradle = Get-Content -Raw "$($app.Key)/app/build.gradle"
     if ($gradle -notmatch "versionName\s*=\s*'([0-9.]+)'") { throw "Missing version in $($app.Key)" }
@@ -19,6 +20,11 @@ $paths = foreach ($app in $apps.GetEnumerator()) {
     if (!$pkg -or !$code) { throw "Missing package or version code in $($app.Key)" }
     $asset = "$pkg-$code-$($Matches[1]).apk"
     Copy-Item -LiteralPath $apk.FullName -Destination "dist/$asset"
+    $assets.Add([ordered]@{
+        name = $asset
+        size = $apk.Length
+        digest = 'sha256:' + (Get-FileHash -LiteralPath $apk.FullName).Hash.ToLowerInvariant()
+    })
     $archive = [IO.Compression.ZipFile]::OpenRead($apk.FullName)
     try {
         if (!$archive.GetEntry('AndroidManifest.xml') -or !$archive.GetEntry('classes.dex')) {
@@ -27,6 +33,8 @@ $paths = foreach ($app in $apps.GetEnumerator()) {
     } finally { $archive.Dispose() }
     $apk
 }
+@{assets=$assets} | ConvertTo-Json -Depth 4 -Compress |
+    Set-Content -Encoding utf8NoBOM dist/updates.json
 $dest = Join-Path $PWD 'dist/AndroidApps.zip'
 $stream = [IO.File]::Create($dest)
 try {
