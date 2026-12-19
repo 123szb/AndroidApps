@@ -12,9 +12,13 @@ final class Desk extends View {
     int held;
     final RectF dest=new RectF();
     final Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG);
-    final Runnable longPress=()->{if(!multi&&!drag){right=true;click(8);}};
+    final Runnable longPress=()->{if(!multi&&!drag){right=true;move(startX,startY);click(8);}};
+    final Runnable menu;
+    boolean waiting,second;
+    float lastX,lastY;
     Desk(Main m,Link l){
         super(m);owner=m;link=l;setFocusableInTouchMode(true);setBackgroundColor(0xff081a21);
+        menu=()->{waiting=false;if(owner.desk==this)owner.panel.setVisibility(VISIBLE);};
     }
     void reset(){zoom=1;dx=dy=0;invalidate();}
     @Override protected void onDraw(Canvas c){
@@ -35,9 +39,10 @@ final class Desk extends View {
         if(e.isFromSource(InputDevice.SOURCE_MOUSE))return mouse(e,false);
         int a=e.getActionMasked();float x=e.getX(),y=e.getY();
         if(a==MotionEvent.ACTION_DOWN){
-            if(!dest.contains(x,y))return false;
-            startX=x;startY=y;drag=right=multi=false;move(x,y);
-            postDelayed(longPress,550);
+            second=waiting && Math.hypot(lastX-x,lastY-y)<ViewConfiguration.get(owner).getScaledDoubleTapSlop();
+            removeCallbacks(menu);waiting=false;
+            startX=x;startY=y;drag=right=multi=false;
+            if(dest.contains(x,y))postDelayed(longPress,550);
         } else if(e.getPointerCount()>1){
             removeCallbacks(longPress);multi=true;
             if(drag){link.send(3,2,0);drag=false;}
@@ -50,21 +55,24 @@ final class Desk extends View {
                 zoom=z;invalidate();
             }
             span=d;cx=u;cy=v;
-        } else if(a==MotionEvent.ACTION_MOVE&&!multi&&!right){
+        } else if(a==MotionEvent.ACTION_MOVE&&!multi&&!right&&dest.contains(startX,startY)){
             if(!drag && Math.hypot(x-startX,y-startY)>owner.dp(7)){
-                removeCallbacks(longPress);drag=true;link.send(3,2,1);
+                removeCallbacks(longPress);drag=true;move(startX,startY);link.send(3,2,1);
             }
             if(drag)move(x,y);
         } else if(a==MotionEvent.ACTION_UP||a==MotionEvent.ACTION_CANCEL){
             removeCallbacks(longPress);
             if(drag) link.send(3,2,0);
-            else if(!multi&&!right&&a==MotionEvent.ACTION_UP)click(2);
+            else if(!multi&&!right&&a==MotionEvent.ACTION_UP){
+                if(second && dest.contains(x,y)){move(x,y);click(2);}
+                else {lastX=x;lastY=y;waiting=true;postDelayed(menu,ViewConfiguration.getDoubleTapTimeout());}
+            }
         }
         return true;
     }
     @Override public void onPointerCaptureChange(boolean captured){
         super.onPointerCaptureChange(captured);
-        owner.capture.setText(captured?"释放":"捕获");
+        if(owner.desk==this)owner.capture.setText(captured?"释放":"捕获");
         held=0;link.send(6,0,0);
     }
     @Override public boolean onCapturedPointerEvent(MotionEvent e){return mouse(e,true);}

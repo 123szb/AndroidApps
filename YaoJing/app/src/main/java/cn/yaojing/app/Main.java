@@ -44,7 +44,7 @@ public class Main extends Activity {
         prefs=getSharedPreferences("desktop",MODE_PRIVATE);
         if(android.os.Build.VERSION.SDK_INT>=33)
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,()->{
-                if(link!=null)finishLink("已断开");else finish();
+                if(!hidePanel()){if(link!=null)finishLink("已断开");else finish();}
             });
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         home("");
@@ -77,7 +77,7 @@ public class Main extends Activity {
             link=new Link(this,ip,id); connect.setText("取消连接");status.setText("正在验证电脑身份…");link.start();
         });
         connect.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(54)));
-        label(body,"触屏轻点左击，长按右击，双指缩放或平移。外接鼠标后点「捕获」可连续移动。Ctrl + Shift + 空格切换控制。",14,INK,20);
+        label(body,"轻点显示侧栏，双击执行左击，长按右击。双指缩放或平移。外接鼠标后点「捕获」可连续移动。Ctrl + Shift + 空格切换控制。",14,INK,20);
         if(paired) label(body,"更换电脑",16,TEAL,20).setOnClickListener(v->
             new AlertDialog.Builder(this).setMessage("清除本机绑定后，请在原电脑上解除绑定。")
             .setPositiveButton("清除",(d,i)->{prefs.edit().clear().apply();finishLink("");}).setNegativeButton("取消",null).show());
@@ -90,13 +90,28 @@ public class Main extends Activity {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN |
                 View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-            LinearLayout p=new LinearLayout(this);p.setBackgroundColor(INK);p.setOrientation(LinearLayout.VERTICAL);
-            desk=new Desk(this,link);p.addView(desk,new LinearLayout.LayoutParams(-1,0,1));
-            LinearLayout bar=new LinearLayout(this);p.addView(bar,-1,dp(48));
+            FrameLayout p=new FrameLayout(this);
+            desk=new Desk(this,link);p.addView(desk,-1,-1);
+            panel=new FrameLayout(this);
+            panel.setVisibility(View.GONE);
+            panel.setOnClickListener(v->hidePanel());
+            p.addView(panel,-1,-1);
+            ScrollView scroll=new ScrollView(this);
+            FrameLayout.LayoutParams side=new FrameLayout.LayoutParams(dp(94),-2,Gravity.END|Gravity.CENTER_VERTICAL);
+            side.setMargins(dp(10),dp(12),dp(12),dp(12));
+            panel.addView(scroll,side);
+            LinearLayout bar=new LinearLayout(this);
+            bar.setOrientation(LinearLayout.VERTICAL);
+            bar.setPadding(dp(6),dp(6),dp(6),dp(6));
+            GradientDrawable bg=new GradientDrawable();
+            bg.setColor(0xf0103a49); bg.setCornerRadius(dp(18));
+            bar.setBackground(bg);scroll.addView(bar);
             String[] titles={"捕获","键盘","适应","断开",link.address.contains(":")?"IPv6":"IPv4",rotationTitle()};
-            for(int i=0;i<titles.length;i++){
+            int[] order={5,2,0,1,4,3};
+            for(int i:order){
                 int index=i;
                 Button b1=button(bar,titles[i],v->{
+                    hidePanel();
                     if(index==0) toggle();
                     if(index==1) keys();
                     if(index==2) desk.reset();
@@ -113,13 +128,21 @@ public class Main extends Activity {
                 b1.setTextSize(14);
                 if(i==5) rotate=b1;
                 if(i==0) capture=b1;
-                b1.setLayoutParams(new LinearLayout.LayoutParams(0,-1,1));
+                if(i==3)b1.setTextColor(0xffffb4ab);
+                if(i!=5)b1.setBackgroundColor(Color.TRANSPARENT);
+                b1.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(48)));
             }
             setContentView(p);desk.requestFocus();
         }
         desk.image=b;desk.invalidate();
     }
     Button capture,rotate;
+    FrameLayout panel;
+    boolean hidePanel(){
+        if(panel==null || panel.getVisibility()!=View.VISIBLE)return false;
+        panel.setVisibility(View.GONE);
+        return true;
+    }
     boolean landscape(){return getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;}
     String rotationTitle(){return landscape()?"竖屏":"横屏";}
     @Override public void onConfigurationChanged(Configuration config){
@@ -174,6 +197,7 @@ public class Main extends Activity {
     }
     void finishLink(String reason){
         Link old=link;link=null;desk=null;
+        panel=null;capture=rotate=null;
         if(old!=null) old.close();
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         home(reason);
@@ -182,6 +206,6 @@ public class Main extends Activity {
         super.onWindowFocusChanged(focus);
         if(!focus && desk!=null)link.send(6,0,0);
     }
-    @Override public void onBackPressed(){if(link!=null)finishLink("已断开");else super.onBackPressed();}
+    @Override public void onBackPressed(){if(!hidePanel()){if(link!=null)finishLink("已断开");else super.onBackPressed();}}
     @Override protected void onStop(){if(link!=null)finishLink("已断开");super.onStop();}
 }
