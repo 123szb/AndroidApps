@@ -33,6 +33,7 @@ public class MainActivity extends Ui {
         ImageView logo=put(top,new ImageView(this),32,32,0);
         logo.setImageResource(R.drawable.ic_launcher);gap(top,10);
         put(top,text("双途",23,INK,true),0,-2,1);
+        cn.androidapps.update.Updates.add(this,top,GREEN);
         TextView help=put(top,text("使用说明",14,GREEN,true),-2,44,0);
         help.setGravity(Gravity.CENTER);tap(help,v->help());
         gap(body,12);

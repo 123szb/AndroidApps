@@ -25,5 +25,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "apps-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" \
-            dist/AndroidApps.zip dist/SHA256SUMS.txt --target "$GITHUB_SHA" \
+            dist/AndroidApps.zip dist/SHA256SUMS.txt dist/*.apk --target "$GITHUB_SHA" \
             --title "Android 应用合集 #$GITHUB_RUN_NUMBER" --notes-file dist/versions.md --latest

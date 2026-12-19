@@ -30,6 +30,7 @@ public final class MainActivity extends Activity {
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        cn.androidapps.update.Updates.add(this, findViewById(R.id.content),0xff006553);
         int maxWidth = getResources().getInteger(R.integer.max_content_width);
         if (getResources().getConfiguration().screenWidthDp > maxWidth) {
             findViewById(R.id.content).getLayoutParams().width =

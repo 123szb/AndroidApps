@@ -64,7 +64,11 @@ public final class MainActivity extends Activity {
         body.setFocusableInTouchMode(true);
         scroll.addView(body);
         setContentView(scroll);
-        label(body,"轻跃",30,0xff211f42,true);
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        body.addView(header);
+        label(header,"轻跃",30,0xff211f42,true).setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+        cn.androidapps.update.Updates.add(this,header,0xff4940b6);
         label(body,"自动跳过开屏广告",15,0xff62647e,false).setPadding(0,0,0,dp(20));
         LinearLayout hero = column();
         hero.setBackground(card(0xff4940b6));
@@ -307,10 +311,3 @@ public final class MainActivity extends Activity {
         }
     }
 }
-
-
-
-
-
-
-

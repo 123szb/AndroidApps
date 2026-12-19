@@ -1,11 +1,7 @@
 <resources>
-<string name="description">请打开上方主开关，阅读系统提示并确认，无需开启「快捷方式」。返回轻跃，开启自动跳过并选择应用。\n\n轻跃会检测前台应用切换，仅在选定应用中读取界面控件，按你的选择跳过开屏广告、关闭广告和会员推广、跳过奖励视频（可能失去奖励）。全部在本机处理，不截图、不联网。携程开屏页会根据跳过广告按钮的位置模拟轻触。</string>
+<string name="description">请打开上方主开关，阅读系统提示并确认，无需开启「快捷方式」。返回轻跃，开启自动跳过并选择应用。\n\n轻跃会检测前台应用切换，仅在选定应用中读取界面控件，按你的选择跳过开屏广告、关闭广告和会员推广、跳过奖励视频（可能失去奖励）。全部在本机处理，不截图。仅在检查和下载更新时联网。携程开屏页会根据跳过广告按钮的位置模拟轻触。</string>
 <style name="App" parent="android:style/Theme.Material.Light.NoActionBar">
  <item name="android:windowBackground">#F4F5FB</item><item name="android:colorAccent">#5448CE</item>
  <item name="android:windowLightStatusBar">true</item>
  <item name="android:statusBarColor">#F4F5FB</item><item name="android:navigationBarColor">#211F42</item>
 </style></resources>
-
-
-
-

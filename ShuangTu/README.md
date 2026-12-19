@@ -1,6 +1,8 @@
-# 双途 1.0
+# 双途 1.1
 
-[安装包](./双途-1.0.apk) · [新连接选路](docs/routing.png) · [双网运行截图](docs/video.png) · [模拟器测试日志](docs/probe.txt)
+[安装包](./双途-1.1.apk) · [新连接选路](docs/routing.png) · [双网运行截图](docs/video.png) · [模拟器测试日志](docs/probe.txt)
+
+**1.1** 新增「检查更新」。第一次请覆盖安装本版，之后可在应用中检查并下载新版。首次使用需配置私有仓库只读授权，详见[更新说明](../README.md#应用内更新)。
 
 适用于 Android 10 及以上 arm64-v8a、x86_64。基于本地青络项目的转发引擎独立开发，包名 cn.shuangtu.app。无须电脑、Root 或中转服务器。仅管理选中应用的 TCP 和 UDP，使用 Android 本地 VPN，不能和青络等其他 VPN 同时运行。
 

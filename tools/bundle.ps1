@@ -7,10 +7,17 @@ $apps = [ordered]@{
     ShiYin = '拾音'
     ShuangTu = '双途'
 }
+New-Item -ItemType Directory -Force dist | Out-Null
 $paths = foreach ($app in $apps.GetEnumerator()) {
     $gradle = Get-Content -Raw "$($app.Key)/app/build.gradle"
     if ($gradle -notmatch "versionName\s*=\s*'([0-9.]+)'") { throw "Missing version in $($app.Key)" }
     $apk = Get-Item -LiteralPath "$($app.Key)/$($app.Value)-$($Matches[1]).apk"
+    # App updaters select the exact package, version code and version name.
+    $pkg = [regex]::Match($gradle, "namespace\s*=\s*'([a-z0-9_.]+)'").Groups[1].Value
+    $code = [regex]::Match($gradle, "versionCode\s*=\s*([0-9]+)").Groups[1].Value
+    if (!$pkg -or !$code) { throw "Missing package or version code in $($app.Key)" }
+    $asset = "$pkg-$code-$($Matches[1]).apk"
+    Copy-Item -LiteralPath $apk.FullName -Destination "dist/$asset"
     $archive = [IO.Compression.ZipFile]::OpenRead($apk.FullName)
     try {
         if (!$archive.GetEntry('AndroidManifest.xml') -or !$archive.GetEntry('classes.dex')) {
@@ -19,7 +26,6 @@ $paths = foreach ($app in $apps.GetEnumerator()) {
     } finally { $archive.Dispose() }
     $apk
 }
-New-Item -ItemType Directory -Force dist | Out-Null
 $dest = Join-Path $PWD 'dist/AndroidApps.zip'
 $stream = [IO.File]::Create($dest)
 try {

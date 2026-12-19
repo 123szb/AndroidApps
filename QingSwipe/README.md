@@ -1,8 +1,10 @@
 # 轻滑
 
-[安装包 1.2](./轻滑-1.2.apk) · [首页截图](./docs/home.png) · [上滑轨迹实测](./docs/swipe.png)
+[安装包 1.3](./轻滑-1.3.apk) · [首页截图](./docs/home.png) · [上滑轨迹实测](./docs/swipe.png)
 
-最低支持 Android 7.0。把根目录的 `轻滑-1.2.apk` 传到手机安装即可。使用本项目同一签名的 1.0、1.1 可直接覆盖安装。
+**1.3** 新增「检查更新」。第一次请覆盖安装本版，之后可在应用中检查并下载新版。首次使用需配置私有仓库只读授权，详见[更新说明](../README.md#应用内更新)。
+
+最低支持 Android 7.0。把根目录的 `轻滑-1.3.apk` 传到手机安装即可。使用本项目同一签名的 1.0、1.1 可直接覆盖安装。
 
 ## 第一次使用
 
@@ -20,7 +22,7 @@
 
 手势作用于当前屏幕，切换应用后仍会继续。切到其他页面前，如不希望继续上滑，请先停止。应用不会判断是否滑到了底部，每页实际滚动的距离取决于目标应用。
 
-应用通过 [Android 无障碍手势接口](https://developer.android.com/reference/android/accessibilityservice/AccessibilityService#dispatchGesture(android.accessibilityservice.GestureDescription,%20android.accessibilityservice.AccessibilityService.GestureResultCallback,%20android.os.Handler)) 发送手势。轨迹和停止按钮使用[无障碍悬浮层](https://developer.android.com/reference/android/view/WindowManager.LayoutParams#TYPE_ACCESSIBILITY_OVERLAY)。未申请联网、读取窗口内容或截屏权限。不再使用时可在系统无障碍设置中关闭该服务。
+应用通过 [Android 无障碍手势接口](https://developer.android.com/reference/android/accessibilityservice/AccessibilityService#dispatchGesture(android.accessibilityservice.GestureDescription,%20android.accessibilityservice.AccessibilityService.GestureResultCallback,%20android.os.Handler)) 发送手势。轨迹和停止按钮使用[无障碍悬浮层](https://developer.android.com/reference/android/view/WindowManager.LayoutParams#TYPE_ACCESSIBILITY_OVERLAY)。联网仅用于手动检查和下载更新，不读取窗口内容或截屏。不再使用时可在系统无障碍设置中关闭该服务。
 
 ## 本机编译
 

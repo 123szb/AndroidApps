@@ -44,6 +44,7 @@ public final class MainActivity extends Ui {
         mark.setImageResource(R.drawable.ic_launcher);
         gap(head,10);
         put(head,text("青络",23,INK,true),0,-2,1);
+        cn.androidapps.update.Updates.add(this,head,GREEN);
         LinearLayout wifi=put(head,box(false),-2,-2,0);
         pad(wifi,11,7);wifi.setBackground(shape(MINT,24));
         put(wifi,new Icon(this,"wifi",GREEN),18,18,0);

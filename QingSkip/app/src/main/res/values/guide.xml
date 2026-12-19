@@ -19,7 +19,7 @@
     <string name="service_name">轻跃 · 自动跳过</string>
     <string name="service_summary">自动点击开屏广告的跳过按钮</string>
     <string name="dialog_title">开启无障碍服务</string>
-    <string name="dialog_message">轻跃会检测前台应用切换，在所选应用进入前台或打开可识别的开屏页后，读取界面控件并自动点击跳过按钮。可选规则会在使用中检查广告、会员推广、领券与悬浮窗邀请和奖励视频，并尝试跳过或关闭，可能失去奖励。仅在本机处理，不截图、不联网。携程开屏页会根据跳过广告按钮的位置模拟轻触。为减少误点，建议排除银行和支付应用。</string>
+    <string name="dialog_message">轻跃会检测前台应用切换，在所选应用进入前台或打开可识别的开屏页后，读取界面控件并自动点击跳过按钮。可选规则会在使用中检查广告、会员推广、领券与悬浮窗邀请和奖励视频，并尝试跳过或关闭，可能失去奖励。仅在本机处理，不截图。仅在检查和下载更新时联网。携程开屏页会根据跳过广告按钮的位置模拟轻触。为减少误点，建议排除银行和支付应用。</string>
     <string name="find_service">在设置中点选这项服务。若未高亮，可在「已下载的应用」或「已安装的服务」中查找。</string>
     <string name="find_service_redmagic">等列表滚动停止，在「已下载的应用」中点黄底向右双箭头旁的「轻跃 · 自动跳过」。</string>
     <string name="turn_on">打开服务页面顶部的主开关</string>
@@ -30,7 +30,3 @@
     <string name="settings_hint">请点黄底向右双箭头旁的「轻跃 · 自动跳过」</string>
     <string name="settings_unavailable">请在系统设置的「无障碍」中找到「轻跃 · 自动跳过」。</string>
 </resources>
-
-
-
-

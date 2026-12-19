@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application android:label="拾音" android:icon="@drawable/wave" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/private_data"
         android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowAudioPlaybackCapture="false">
         <activity android:name=".Main" android:exported="true">
@@ -20,10 +22,7 @@
             <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
             <meta-data android:name="android.service.notification.default_filter_types" android:value=""/>
         </service>
+        <activity android:name="cn.androidapps.update.Updates" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <provider android:name="cn.androidapps.update.ApkProvider" android:authorities="${applicationId}.apkupdate" android:exported="false" android:grantUriPermissions="true"/>
     </application>
 </manifest>
-
-
-
-
-

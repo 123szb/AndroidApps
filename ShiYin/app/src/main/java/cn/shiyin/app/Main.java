@@ -110,6 +110,7 @@ public class Main extends Activity {
         page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setPadding(dp(18),dp(12),dp(18),dp(30));scroll.addView(page);
         LinearLayout top=box(page,true,0,0);
         label(top,trash?"回收站":"拾音",30,INK,true);
+        if(!trash) cn.androidapps.update.Updates.add(this,top,GREEN);
         button(top,trash?"返回音乐库":"回收站",WHITE,GREEN,()->{trash=!trash;previous=null;draw();});
         var rows=db.list(trash);
         if(!trash){
@@ -216,5 +217,3 @@ public class Main extends Activity {
             }).show();
     }
 }
-
-
