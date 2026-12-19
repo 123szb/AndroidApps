@@ -21,14 +21,23 @@ public class Main extends Activity {
     int generation;
     TextView status;
     LinearLayout page;
-    ScrollView previous;
+    boolean likedOnly;
+    String query="";
+    EditText search;
+    TextView count,empty;
+    final List<Library.Track> visible=new ArrayList<>();
+    List<Library.Track> tracks=Collections.emptyList();
+    Songs songs;
+    ListView list;
     int playerRevision;
     SeekBar seek;
     final Handler handler=new Handler(Looper.getMainLooper());
     final Runnable refresh=new Runnable(){
         public void run(){
-            if(playerRevision!=Playback.revision()||generation!=Capture.changed||running!=Capture.active)draw();
-            if(!trash)status.setText(Capture.status);
+            if(running!=Capture.active)draw();
+            else if(generation!=Capture.changed)reload();
+            else if(playerRevision!=Playback.revision())refreshRows();
+            if(!trash&&!likedOnly)status.setText(Capture.status);
             if(seek!=null&&!seek.isPressed())seek.setProgress(Playback.position());
             handler.postDelayed(this,400);
         }
@@ -37,9 +46,11 @@ public class Main extends Activity {
         super.onCreate(state);
         db=new Library(this);
         trash=state!=null&&state.getBoolean("trash");
+        if(state!=null){likedOnly=state.getBoolean("liked");query=state.getString("query","");}
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
     }
-    public void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("trash",trash);}
+    public void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("trash",trash);b.putBoolean("liked",likedOnly);b.putString("query",query);}
     public void onResume(){super.onResume();draw();refresh.run();}
     public void onPause(){handler.removeCallbacks(refresh);super.onPause();}
 
@@ -99,81 +110,186 @@ public class Main extends Activity {
             .setNeutralButton("通知使用权列表",(d,i)->openListenerList())
             .setNegativeButton("关闭",null).show();
     }
+
+    void switchPage(boolean favorites,boolean bin){
+        getSystemService(android.view.inputmethod.InputMethodManager.class)
+            .hideSoftInputFromWindow(page.getWindowToken(),0);
+        likedOnly=favorites;trash=bin;query="";
+        draw();
+    }
+    Runnable removeBack;
+    @android.annotation.TargetApi(33)
+    private void updateBack(){
+        if(removeBack!=null){removeBack.run();removeBack=null;}
+        if(trash||likedOnly){
+            android.window.OnBackInvokedCallback back=()->switchPage(false,false);
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,back);
+            removeBack=()->getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(back);
+        }
+    }
+    // Earlier Android versions dispatch back through Activity.
+    @android.annotation.SuppressLint("GestureBackNavigation")
+    @Override public void onBackPressed(){
+        if(trash||likedOnly)switchPage(false,false);
+        else super.onBackPressed();
+    }
     void draw(){
-        playerRevision=Playback.revision();running=Capture.active;generation=Capture.changed;seek=null;
-        ScrollView scroll=new ScrollView(this);
-        scroll.setBackgroundColor(0xfff2f7f4);
-        if(Build.VERSION.SDK_INT>=30)scroll.setOnApplyWindowInsetsListener((v,i)->{
-            android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-            v.setPadding(a.left,a.top,a.right,a.bottom);return i;
+        if(Build.VERSION.SDK_INT>=33)updateBack();
+        running=Capture.active;seek=null;
+        page=new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(0xfff2f7f4);
+        page.setFocusableInTouchMode(true);
+        page.setPadding(dp(16),dp(4),dp(16),0);
+        if(Build.VERSION.SDK_INT>=30)page.setOnApplyWindowInsetsListener((v,i)->{
+            Insets a=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
+            v.setPadding(a.left+dp(16),a.top+dp(4),a.right+dp(16),a.bottom);return i;
         });
-        page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setPadding(dp(18),dp(12),dp(18),dp(30));scroll.addView(page);
         LinearLayout top=box(page,true,0,0);
-        label(top,trash?"回收站":"拾音",30,INK,true);
-        if(!trash) cn.androidapps.update.Updates.add(this,top,GREEN);
-        button(top,trash?"返回音乐库":"回收站",WHITE,GREEN,()->{trash=!trash;previous=null;draw();});
-        var rows=db.list(trash);
+        label(top,trash?"回收站":likedOnly?"我喜欢":"拾音",24,INK,true);
+        if(trash||likedOnly)button(top,"返回音乐库",WHITE,GREEN,()->switchPage(false,false));
+        else {
+            cn.androidapps.update.Updates.add(this,top,GREEN);
+            button(top,"回收站",WHITE,MUTED,()->switchPage(false,true));
+        }
         if(!trash){
-            LinearLayout card=box(page,false,GREEN,20);
-            label(card,running?"●   正在采集":"♫   手机内录",21,WHITE,false);
-            status=label(card,Capture.status,15,SOFT,false);
-            LinearLayout actions=box(card,true,0,0);
-            button(actions,running?"暂停并保存":"开始采集",SOFT,INK,()->{
+            LinearLayout bar=box(page,true,WHITE,0);
+            search=new EditText(this);
+            search.setBackground(null);search.setSingleLine(true);
+            search.setHint(likedOnly?"搜索喜欢的歌曲或歌手":"搜索歌曲或歌手");
+            search.setTextSize(16);search.setTextColor(INK);search.setHintTextColor(MUTED);
+            search.setPadding(dp(16),0,0,0);
+            search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+            search.setText(query);search.setSelection(query.length());
+            bar.addView(search,new LinearLayout.LayoutParams(0,dp(48),1));
+            TextView clear=button(bar,"×",0,MUTED,()->search.setText(""));
+            clear.setTextSize(22);clear.setContentDescription("清除搜索");
+            clear.setVisibility(query.isEmpty()?View.INVISIBLE:View.VISIBLE);
+            search.addTextChangedListener(new android.text.TextWatcher(){
+                public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+                public void onTextChanged(CharSequence s,int a,int b,int c){}
+                public void afterTextChanged(android.text.Editable s){
+                    query=s.toString();
+                    clear.setVisibility(query.isEmpty()?View.INVISIBLE:View.VISIBLE);
+                    filter();list.setSelection(0);
+                }
+            });
+        }
+        if(!trash&&!likedOnly){
+            LinearLayout card=box(page,true,GREEN,6);
+            LinearLayout info=new LinearLayout(this);
+            info.setOrientation(LinearLayout.VERTICAL);info.setPadding(dp(8),0,dp(4),0);
+            card.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+            label(info,running?"正在采集":"手机内录",15,WHITE,false).setPadding(0,0,0,0);
+            status=label(info,Capture.status,12,SOFT,false);
+            status.setPadding(0,0,0,0);status.setMaxLines(2);
+            status.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            button(card,running?"暂停并保存":"开始采集",SOFT,INK,()->{
                 if(Capture.active){startService(new Intent(this,Capture.class).setAction("stop"));status.setText("正在保存…");}
                 else begin();
             });
-            if(!access())button(actions,"授权识别歌名",0,WHITE,this::requestSongAccess);
-            label(page,access()?"已启用歌名识别 · 请只播放一个音源":"开启通知使用权可按歌名分曲，未授权时按长静音分段。",13,MUTED,false);
-            if(!access())button(page,"找不到拾音？",WHITE,GREEN,this::accessHelp);
-            label(page,"仅录允许采集的媒体声音，不使用麦克风。",13,MUTED,false);
-        }else{
-            label(page,"这里的录音仍占用空间，可随时恢复。",14,MUTED,false);
-            if(!rows.isEmpty())button(page,"清空回收站",WHITE,0xffab3737,()->erase(rows));
+            if(!access()){
+                LinearLayout help=box(page,true,0,0);
+                button(help,"授权识别歌名",WHITE,GREEN,this::requestSongAccess);
+                button(help,"找不到拾音？",0,MUTED,this::accessHelp);
+            }
         }
         LinearLayout heading=box(page,true,0,0);
-        label(heading,trash?"已删除":"我的音乐",21,INK,true);
-        label(heading,rows.size()+" 首",14,MUTED,false);
-        if(rows.isEmpty()){
-            LinearLayout empty=box(page,false,WHITE,20);
-            label(empty,trash?"回收站是空的":"还没有录音",18,INK,false);
-            if(!trash)label(empty,"开始采集后，切换到酷狗播放音乐。回来点「暂停并保存」，就能在这里试听。",15,MUTED,false);
+        count=label(heading,"",16,INK,true);
+        count.setTypeface(Typeface.DEFAULT_BOLD);
+        if(!trash&&!likedOnly)button(heading,"我喜欢",0xfffce4e8,0xffaa2946,()->switchPage(true,false));
+        if(trash)button(heading,"清空回收站",WHITE,0xffab3737,()->{if(!tracks.isEmpty())erase(tracks);});
+        list=new ListView(this);
+        list.setDivider(new ColorDrawable(Color.TRANSPARENT));list.setDividerHeight(dp(6));
+        list.setPadding(0,dp(8),0,dp(16));list.setClipToPadding(false);
+        list.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        songs=new Songs();list.setAdapter(songs);
+        page.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        empty=label(page,"",15,MUTED,false);
+        empty.setPadding(dp(8),dp(24),dp(8),0);
+        list.setEmptyView(empty);
+        setContentView(page);
+        reload();
+    }
+    void reload(){
+        generation=Capture.changed;tracks=db.list(trash);filter();
+    }
+    void filter(){
+        visible.clear();
+        for(var t:tracks)if((!likedOnly||t.liked())&&t.matches(query))visible.add(t);
+        count.setText((trash?"已删除":query.trim().isEmpty()?(likedOnly?"喜欢的歌曲":"音乐库"):"搜索结果")+"  ·  "+visible.size()+" 首");
+        empty.setText(!query.trim().isEmpty()?"没有匹配的歌曲，试试其他歌名或歌手。":
+            trash?"回收站是空的":likedOnly?"点歌曲旁的爱心，就能在这里找到它。":"还没有录音。开始采集后播放音乐，点击「暂停并保存」加入音乐库。");
+        refreshRows();
+    }
+    void refreshRows(){
+        playerRevision=Playback.revision();seek=null;songs.notifyDataSetChanged();
+    }
+    final class Songs extends BaseAdapter {
+        public int getCount(){return visible.size();}
+        public Library.Track getItem(int i){return visible.get(i);}
+        public long getItemId(int i){return getItem(i).id();}
+        public boolean hasStableIds(){return true;}
+        public View getView(int i,View recycled,ViewGroup parent){
+            SongRow row=recycled instanceof SongRow?(SongRow)recycled:new SongRow();
+            row.bind(getItem(i));
+            return row;
         }
-        for(var t:rows){
-            boolean selected=Playback.id()==t.id();
-            LinearLayout card=box(page,false,selected?0xffe2f3eb:WHITE,0);
-            card.setPadding(dp(6),dp(4),dp(6),dp(4));
-            ((LinearLayout.LayoutParams)card.getLayoutParams()).topMargin=dp(6);
-            LinearLayout row=box(card,true,0,0);
-            ((LinearLayout.LayoutParams)row.getLayoutParams()).topMargin=0;
-            TextView control=button(row,selected?(Playback.playing()?"暂停":"继续"):"播放",
-                selected?GREEN:SOFT,selected?WHITE:GREEN,()->Playback.select(this,t.id(),trash));
-            control.setPadding(dp(10),0,dp(10),0);
-            LinearLayout info=new LinearLayout(this);
-            info.setOrientation(LinearLayout.VERTICAL);
-            info.setPadding(dp(10),0,0,0);
-            row.addView(info,new LinearLayout.LayoutParams(0,-2,1));
-            TextView name=label(info,t.title(),16,INK,false);
-            name.setTypeface(Typeface.DEFAULT_BOLD);
-            TextView detail=label(info,t.artist()+"   ·   "+String.format(Locale.ROOT,"%02d:%02d",t.ms()/60000,t.ms()/1000%60),12,MUTED,false);
-            for(TextView line:new TextView[]{name,detail}){
+    }
+    final class SongRow extends LinearLayout {
+        final TextView title,detail,pause;
+        final ImageButton heart;
+        final SeekBar progress;
+        Library.Track track;
+        SongRow(){
+            super(Main.this);
+            setOrientation(VERTICAL);setPadding(dp(14),dp(5),dp(4),dp(5));
+            LinearLayout row=box(this,true,0,0);
+            ((LayoutParams)row.getLayoutParams()).topMargin=0;
+            LinearLayout info=new LinearLayout(Main.this);
+            info.setOrientation(VERTICAL);
+            row.addView(info,new LayoutParams(0,-2,1));
+            title=label(info,"",16,INK,false);title.setTypeface(Typeface.DEFAULT_BOLD);
+            detail=label(info,"",12,MUTED,false);
+            for(TextView line:new TextView[]{title,detail}){
                 line.setSingleLine(true);line.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 line.setPadding(0,0,0,0);
             }
-            button(row,"•••",0,GREEN,()->menu(t)).setContentDescription("管理 "+t.title());
+            setOnClickListener(v->play());
+            pause=button(row,"暂停",SOFT,GREEN,this::play);
+            pause.setPadding(dp(9),0,dp(9),0);
+            heart=new ImageButton(Main.this);
+            heart.setBackgroundColor(Color.TRANSPARENT);
+            row.addView(heart,new LayoutParams(dp(48),dp(48)));
+            heart.setOnClickListener(v->{db.favorite(track);reload();});
+            TextView more=button(row,"•••",0,MUTED,()->menu(track));
+            more.setContentDescription("管理歌曲");
+            more.setPadding(0,0,0,0);more.setWidth(dp(48));
+            progress=new SeekBar(Main.this);addView(progress);
+            progress.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+                public void onProgressChanged(SeekBar s,int pos,boolean user){if(user)Playback.seek(track.id(),pos);}
+                public void onStartTrackingTouch(SeekBar s){}
+                public void onStopTrackingTouch(SeekBar s){}
+            });
+        }
+        void play(){Playback.select(Main.this,track.id(),trash,likedOnly,query);}
+        void bind(Library.Track t){
+            track=t;
+            boolean selected=Playback.id()==t.id();
+            setBackground(fill(selected?0xffdeefe7:WHITE,16));
+            title.setText(t.title());
+            detail.setText(t.artist()+"   ·   "+String.format(Locale.ROOT,"%02d:%02d",t.ms()/60000,t.ms()/1000%60));
+            heart.setVisibility(trash?GONE:VISIBLE);
+            heart.setImageResource(t.liked()?R.drawable.liked:R.drawable.heart);
+            heart.setContentDescription((t.liked()?"取消喜欢 ":"喜欢 ")+t.title());
+            pause.setVisibility(selected?VISIBLE:GONE);
+            pause.setText(Playback.playing()?"暂停":"继续");
+            progress.setVisibility(selected?VISIBLE:GONE);
+            if(seek==progress)seek=null;
             if(selected){
-                seek=new SeekBar(this);seek.setMax((int)t.ms());
-                seek.setProgress(Playback.position());
-                seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-                    public void onProgressChanged(SeekBar s,int pos,boolean user){if(user)Playback.seek(t.id(),pos);}
-                    public void onStartTrackingTouch(SeekBar s){}
-                    public void onStopTrackingTouch(SeekBar s){}
-                });card.addView(seek);
+                seek=progress;progress.setMax((int)t.ms());progress.setProgress(Playback.position());
             }
         }
-        int offset=previous==null?0:previous.getScrollY();
-        previous=scroll;
-        setContentView(scroll);
-        scroll.post(()->scroll.scrollTo(0,offset));
     }
     void begin(){
         Playback.stopPlayback();
@@ -196,12 +312,12 @@ public class Main extends Activity {
         AlertDialog.Builder options=new AlertDialog.Builder(this).setTitle(t.title());
         if(Playback.id()==t.id())options.setNeutralButton("停止播放",(d,i)->Playback.stopPlayback());
         options.setItems(trash?new String[]{"恢复","永久删除"}:new String[]{"移到回收站","重命名"},(d,i)->{
-            if(i==0){if(Playback.id()==t.id())Playback.stopPlayback();db.move(t,!trash);draw();}
+            if(i==0){if(Playback.id()==t.id())Playback.stopPlayback();db.move(t,!trash);reload();}
             else if(trash)erase(Collections.singletonList(t));
             else{
                 EditText input=new EditText(this);input.setText(t.title());
                 new AlertDialog.Builder(this).setTitle("重命名").setView(input).setNegativeButton("取消",null).setPositiveButton("保存",(a,b)->{
-                    String name=input.getText().toString().trim();if(!name.isEmpty())db.rename(t,name);draw();
+                    String name=input.getText().toString().trim();if(!name.isEmpty())db.rename(t,name);reload();
                 }).show();
             }
         }).show();
@@ -213,7 +329,7 @@ public class Main extends Activity {
                     if(Playback.id()==t.id())Playback.stopPlayback();
                     if(!db.erase(t))toast("删除失败，已保留记录");
                 }
-                draw();
+                reload();
             }).show();
     }
 }

@@ -19,7 +19,8 @@ public class Playback extends Service {
     private MediaSession session;
     private Library db;
     private Library.Track track;
-    private boolean trash,playing,resumeOnGain;
+    private boolean trash,playing,resumeOnGain,likedOnly;
+    private String query="";
     private AudioManager audio;
     private AudioFocusRequest focus;
     private PendingIntent open;
@@ -40,11 +41,14 @@ public class Playback extends Service {
         }
     }
     static void stopPlayback(){if(current!=null)current.finish();}
-    static void select(Context context,long id,boolean trash){
+    static void select(Context context,long id,boolean trash,boolean likedOnly,String query){
         if(current!=null&&id()==id){
+            current.likedOnly=likedOnly;
+            current.query=query;
             if(current.playing)current.pause(false);else current.resume();
         }else context.startForegroundService(new Intent(context,Playback.class)
-            .setAction("select").putExtra("id",id).putExtra("trash",trash));
+            .setAction("select").putExtra("id",id).putExtra("trash",trash)
+            .putExtra("liked",likedOnly).putExtra("query",query));
     }
     public IBinder onBind(Intent i){return null;}
     public void onCreate(){
@@ -79,6 +83,8 @@ public class Playback extends Service {
         switch(intent.getAction()){
             case "select":
                 trash=intent.getBooleanExtra("trash",false);
+                likedOnly=intent.getBooleanExtra("liked",false);
+                query=intent.getStringExtra("query");
                 long wanted=intent.getLongExtra("id",-1);
                 for(var t:db.list(trash))if(t.id()==wanted){load(t);return START_NOT_STICKY;}
                 finish();break;
@@ -141,8 +147,14 @@ public class Playback extends Service {
         if(track==null)return;
         List<Library.Track> rows=db.list(trash);
         for(int i=0;i<rows.size();i++)if(rows.get(i).id()==track.id()){
-            int next=Math.max(0,i+delta);
-            if(next<rows.size()){load(rows.get(next));return;}
+            for(int next=i+delta;next>=0&&next<rows.size();next+=delta){
+                Library.Track candidate=rows.get(next);
+                if((!likedOnly||candidate.liked())&&candidate.matches(query)){
+                    load(candidate);
+                    return;
+                }
+            }
+            if(delta<0){seek(id(),0);return;}
             break;
         }
         finish();

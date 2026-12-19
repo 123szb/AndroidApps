@@ -9,7 +9,7 @@
 | 轻滑 | [QingSwipe](./QingSwipe/README.md) | [轻滑 1.3](./QingSwipe/轻滑-1.3.apk) | 定时上滑，显示轨迹，支持随时停止 |
 | 青络 | [IPv6Pilot](./IPv6Pilot/README.md) | [青络 1.2](./IPv6Pilot/青络-1.2.apk) | 优先使用 IPv6，按应用统计流量 |
 | 轻跃 | [QingSkip](./QingSkip/README.md) | [轻跃 1.3](./QingSkip/轻跃-1.3.apk) | 自动跳过开屏广告，可选关闭广告弹窗 |
-| 拾音 | [ShiYin](./ShiYin/README.md) | [拾音 0.1.3](./ShiYin/拾音-0.1.3.apk) | 音乐采集、分曲和后台播放，当前为测试版 |
+| 拾音 | [ShiYin](./ShiYin/README.md) | [拾音 0.2.0](./ShiYin/拾音-0.2.0.apk) | 音乐采集、分曲、曲库搜索、我喜欢和后台播放 |
 | 双途 | [ShuangTu](./ShuangTu/README.md) | [双途 1.1](./ShuangTu/双途-1.1.apk) | 在 Wi-Fi 和蜂窝网络之间按连接选路 |
 
 ## 应用内更新
