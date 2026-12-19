@@ -1,0 +1,29 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <application android:label="拾音" android:icon="@drawable/wave" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/private_data"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowAudioPlaybackCapture="false">
+        <activity android:name=".Main" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <service android:name=".Playback" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="mediaPlayback"/>
+        <service android:name=".Capture" android:exported="false" android:foregroundServiceType="mediaProjection"/>
+        <service android:name=".Listener" android:label="拾音" android:exported="false"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+            <meta-data android:name="android.service.notification.default_filter_types" android:value=""/>
+        </service>
+    </application>
+</manifest>
+
+
+
+
+

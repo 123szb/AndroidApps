@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">轻滑</string>
+    <string name="service_name">轻滑 · 自动上滑</string>
+    <string name="service_summary">自动上滑，显示轨迹</string>
+    <string name="service_description">打开上方主开关，阅读系统提示并确认，无需开启「快捷方式」。返回轻滑，点「开始上滑」。\n\n轻滑会在当前屏幕模拟上滑，显示轨迹和悬浮停止按钮。点「停止」或锁屏即可结束。轻滑不读取屏幕内容。</string>
+    <string name="idle">待机中</string>
+    <string name="running">上滑中</string>
+    <string name="preview_title">自动上滑</string>
+    <string name="frequency">每 %1$d 秒滑动一次</string>
+    <string name="permission">无障碍服务</string>
+    <string name="permission_reason">仅用于模拟上滑手势</string>
+    <string name="enable">去开启</string>
+    <string name="enabled">已开启</string>
+    <string name="start">开始上滑</string>
+    <string name="stop">停止上滑</string>
+    <string name="floating_stop">停止</string>
+    <string name="countdown">停止 · %1$d</string>
+    <string name="instructions">请在 %1$d 秒倒计时内切换到目标页面。\n点右侧「停止」或锁屏即可结束。</string>
+    <string name="active_instructions">正在自动上滑，可切换到其他应用。\n点右侧的「停止」或锁屏即可结束。</string>
+    <string name="dialog_title">开启无障碍服务</string>
+    <string name="dialog_message">轻滑需要这项服务来模拟上滑、显示轨迹和停止按钮。它不会读取或保存屏幕内容。</string>
+    <string name="find_service">在设置中点选这项服务。若未高亮，可在「已下载的应用」或「已安装的服务」中查找。</string>
+    <string name="find_service_redmagic">等列表滚动停止，在「已下载的应用」中点黄底双箭头旁的「轻滑 · 自动上滑」。</string>
+    <string name="settings_hint">请点黄底双箭头旁的「轻滑 · 自动上滑」</string>
+    <string name="turn_on">打开页面上方的主开关</string>
+    <string name="confirm_service">无需开启「快捷方式」。阅读系统提示，同意后点「允许」。</string>
+    <string name="return_to_app">返回轻滑，点「开始上滑」</string>
+    <string name="open_settings">前往无障碍设置</string>
+    <string name="cancel">取消</string>
+    <string name="settings_unavailable">请在系统设置的「无障碍」中找到「轻滑 · 自动上滑」。</string>
+    <string name="failed">上滑已停止，请检查无障碍服务后重试。</string>
+</resources>

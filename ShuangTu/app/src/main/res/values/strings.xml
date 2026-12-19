@@ -1,0 +1,4 @@
+<resources>
+    <string name="selection_count">保存选择  ·  %1$d 个应用</string>
+    <string name="cap">%1$d MB</string>
+</resources>

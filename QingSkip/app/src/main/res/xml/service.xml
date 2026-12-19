@@ -1,0 +1,9 @@
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+ android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewClicked|typeViewScrolled|typeViewTextChanged"
+ android:accessibilityFlags="flagReportViewIds" android:accessibilityFeedbackType="feedbackGeneric" android:notificationTimeout="0"
+ android:canPerformGestures="true" android:canRetrieveWindowContent="true" android:summary="@string/service_summary" android:description="@string/description"/>
+
+
+
+
+

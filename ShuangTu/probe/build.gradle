@@ -1,0 +1,12 @@
+plugins {id 'com.android.application'}
+android {
+    namespace = 'cn.qingluo.probe'
+    compileSdk = 36
+    defaultConfig {
+        boolean second = providers.gradleProperty('secondProbe').isPresent()
+        applicationId = second ? 'cn.qingluo.probe.second' : 'cn.qingluo.probe'
+        manifestPlaceholders = [probeName: second ? '6 Pilot Two' : '6 Pilot Test']
+        minSdk = 29
+        targetSdk = 36
+    }
+}

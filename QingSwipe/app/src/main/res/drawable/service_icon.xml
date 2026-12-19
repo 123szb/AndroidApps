@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A static gold tile remains when Settings does not play the icon transition. -->
+<animated-selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/visible_icon" android:state_enabled="true" android:drawable="@drawable/service_focus" />
+    <item android:id="@+id/default_icon" android:drawable="@drawable/service_focus" />
+    <transition android:fromId="@id/default_icon" android:toId="@id/visible_icon">
+        <animation-list android:oneshot="true">
+            <item android:drawable="@drawable/service_focus" android:duration="450" />
+            <item android:drawable="@drawable/ic_launcher" android:duration="350" />
+            <item android:drawable="@drawable/service_focus" android:duration="450" />
+            <item android:drawable="@drawable/ic_launcher" android:duration="350" />
+            <item android:drawable="@drawable/service_focus" android:duration="450" />
+        </animation-list>
+    </transition>
+</animated-selector>

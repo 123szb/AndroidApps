@@ -1,0 +1,22 @@
+--------- beginning of main
+12-18 06:30:26.412  6036  6036 I PilotProbe: game vpn true
+12-18 06:30:26.438  6036  6055 I PilotProbe: game udp 10.0.2.2 pong:ping
+12-18 06:30:26.441  6036  6054 I PilotProbe: game tcp 10.0.2.2 pong:ping
+12-18 06:30:26.442  6036  6056 I PilotProbe: game tcp fec0::2 pong:ping
+12-18 06:30:26.442  6036  6057 I PilotProbe: game udp fec0::2 pong:ping
+12-18 06:30:26.444  6036  6058 I PilotProbe: game dns [A]
+12-18 06:30:26.824  6036  6055 I PilotProbe: game HTTPS 200
+12-18 06:32:05.126  6036  6036 I PilotProbe: video vpn true
+12-18 06:32:05.144  6036  6635 I PilotProbe: video udp 10.0.2.2 pong:ping
+12-18 06:32:05.147  6036  6637 I PilotProbe: video udp fec0::2 pong:ping
+12-18 06:32:05.149  6036  6638 I PilotProbe: video dns [A]
+12-18 06:32:05.154  6036  6636 I PilotProbe: video tcp fec0::2 pong:ping
+12-18 06:32:05.426  6036  6634 I PilotProbe: video tcp 10.0.2.2 bytes=1200000
+12-18 06:32:05.461  6036  6635 I PilotProbe: video HTTPS 200
+12-18 06:32:30.093  6036  6036 I PilotProbe: wifi vpn true
+12-18 06:32:30.104  6036  6727 I PilotProbe: wifi udp 10.0.2.2 pong:ping
+12-18 06:32:30.114  6036  6730 I PilotProbe: wifi dns [A]
+12-18 06:32:30.114  6036  6729 I PilotProbe: wifi udp fec0::2 pong:ping
+12-18 06:32:30.120  6036  6726 I PilotProbe: wifi tcp 10.0.2.2 pong:ping
+12-18 06:32:30.128  6036  6728 I PilotProbe: wifi tcp fec0::2 pong:ping
+12-18 06:32:30.761  6036  6727 I PilotProbe: wifi HTTPS 200

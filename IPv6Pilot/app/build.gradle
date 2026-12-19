@@ -1,0 +1,54 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace = 'cn.qingluo.pilot'
+    compileSdk = 36
+    ndkVersion = '29.0.14206865'
+    defaultConfig {
+        applicationId = 'cn.qingluo.pilot'
+        minSdk = 29
+        targetSdk = 36
+        versionCode = 2
+        versionName = '1.1'
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    sourceSets.main.jniLibs.srcDir layout.buildDirectory.dir('native').get().asFile
+    def keys = new File(System.getProperty('user.home'), '.android/ipv6pilot')
+    if (new File(keys, 'release.password').isFile()) {
+        signingConfigs {
+            release {
+                storeFile = new File(keys,'release.p12')
+                storePassword = new File(keys,'release.password').text.trim()
+                keyAlias = 'ipv6pilot'
+                keyPassword = storePassword
+            }
+        }
+        buildTypes.release.signingConfig = signingConfigs.release
+    }
+}
+
+def sdk = androidComponents.sdkComponents.sdkDirectory.get().asFile
+def ndkBin = new File(sdk, "ndk/${android.ndkVersion}/toolchains/llvm/prebuilt/windows-x86_64/bin")
+def localGo = new File(System.getenv('LOCALAPPDATA') ?: '', 'Android/GoPilot/go/bin/go.exe')
+def go = providers.gradleProperty('goBinary').getOrElse(localGo.isFile() ? localGo.absolutePath : 'go')
+def targets = ['arm64-v8a':['arm64','aarch64'], 'x86_64':['amd64','x86_64']]
+targets.each { abi, arch ->
+    def output = layout.buildDirectory.file("native/$abi/libpilot.so").get().asFile
+    def nativeTask = tasks.register("buildGo${arch[0]}", Exec) {
+        workingDir = rootProject.file('engine')
+        inputs.files(fileTree(workingDir) {include '*.go','*.c','go.mod','go.sum'})
+        outputs.file output
+        environment 'GOOS','android'
+        environment 'GOARCH',arch[0]
+        environment 'CGO_ENABLED','1'
+        environment 'CC', new File(ndkBin,"${arch[1]}-linux-android29-clang.cmd").absolutePath
+        commandLine go, 'build','-mod=readonly','-buildmode=c-shared','-trimpath',
+                '-ldflags=-s -w -extldflags=-Wl,-z,max-page-size=16384','-o',output,'.'
+    }
+    tasks.named('preBuild').configure { dependsOn nativeTask }
+}

@@ -1,0 +1,2 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application android:allowAudioPlaybackCapture="true" android:label="拾音测试源"><activity android:name=".Tone" android:exported="true"/><activity android:name=".Check" android:exported="true"/></application></manifest>
+

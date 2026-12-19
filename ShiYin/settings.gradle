@@ -1,0 +1,20 @@
+pluginManagement {
+    repositories {
+        google {
+            content { includeGroupByRegex('com[.]android.*|com[.]google[.]testing.*|androidx[.].*') }
+        }
+        mavenCentral()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'ShiYin'
+include ':app', ':probe'
+

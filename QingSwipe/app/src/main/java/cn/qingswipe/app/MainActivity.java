@@ -1,0 +1,178 @@
+package cn.qingswipe.app;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.ImageView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+public final class MainActivity extends Activity {
+    private static final String DETAILS = "android.settings.ACCESSIBILITY_DETAILS_SETTINGS";
+    private static final String HIGHLIGHT_KEY = ":settings:fragment_args_key";
+    private final Runnable refresh = this::render;
+    private Dialog guide;
+
+    @Override protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+        int maxWidth = getResources().getInteger(R.integer.max_content_width);
+        if (getResources().getConfiguration().screenWidthDp > maxWidth) {
+            findViewById(R.id.content).getLayoutParams().width =
+                    Math.round(maxWidth * getResources().getDisplayMetrics().density);
+        }
+        findViewById(R.id.preview).setClipToOutline(true);
+        findViewById(R.id.accessibility).setClipToOutline(true);
+        TextView frequency = findViewById(R.id.frequency);
+        frequency.setText(getString(R.string.frequency, SwipeService.INTERVAL_SECONDS));
+        findViewById(R.id.accessibility).setOnClickListener(v -> {
+            SwipeService service = SwipeService.connected();
+            if (service == null) explainPermission();
+            else {
+                service.stopSwiping();
+                openSettings(serviceDetails());
+            }
+        });
+        findViewById(R.id.toggle).setOnClickListener(v -> {
+            SwipeService service = SwipeService.connected();
+            if (service == null) explainPermission();
+            else if (service.isRunning()) service.stopSwiping();
+            else if (service.startSwiping()) moveTaskToBack(true);
+        });
+        if (savedInstanceState != null && savedInstanceState.getBoolean("showGuide")
+                && SwipeService.connected() == null) {
+            explainPermission();
+        }
+    }
+
+    @Override protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putBoolean("showGuide", guide != null && guide.isShowing());
+    }
+
+    @Override protected void onDestroy() {
+        if (guide != null) guide.dismiss();
+        super.onDestroy();
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        SwipeService.stateListener = refresh;
+        render();
+    }
+
+    @Override protected void onStop() {
+        if (SwipeService.stateListener == refresh) SwipeService.stateListener = null;
+        super.onStop();
+    }
+
+    private void render() {
+        SwipeService service = SwipeService.connected();
+        boolean running = service != null && service.isRunning();
+        TextView status = findViewById(R.id.status);
+        status.setText(running ? R.string.running : R.string.idle);
+        status.setCompoundDrawableTintList(ColorStateList.valueOf(
+                getColor(running ? R.color.accent : R.color.muted)));
+        TextView permission = findViewById(R.id.permission_state);
+        permission.setText(service == null ? R.string.enable : R.string.enabled);
+        View toggle = findViewById(R.id.toggle);
+        toggle.setBackgroundTintList(ColorStateList.valueOf(
+                getColor(running ? R.color.stop : R.color.accent)));
+        TextView label = findViewById(R.id.toggle_label);
+        label.setText(running ? R.string.stop : R.string.start);
+        ImageView icon = findViewById(R.id.toggle_icon);
+        icon.setImageResource(running ? R.drawable.ic_stop : R.drawable.ic_play);
+        TextView instructions = findViewById(R.id.instructions);
+        instructions.setText(running ? getString(R.string.active_instructions)
+                : getString(R.string.instructions, SwipeService.COUNTDOWN_SECONDS));
+    }
+
+    private void explainPermission() {
+        if (guide != null && guide.isShowing()) return;
+        Intent details = serviceDetails();
+        guide = new Dialog(this);
+        guide.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        guide.setContentView(R.layout.permission_guide);
+        guide.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        TextView findService = guide.findViewById(R.id.find_service);
+        if (details != null) {
+            findService.setVisibility(View.GONE);
+        } else if (usesRedMagicServiceKey()) {
+            findService.setText(R.string.find_service_redmagic);
+        }
+        guide.findViewById(R.id.cancel).setOnClickListener(v -> guide.dismiss());
+        guide.findViewById(R.id.open_settings).setOnClickListener(v -> {
+            guide.dismiss();
+            openSettings(details);
+        });
+        guide.show();
+        int width = Math.min(getResources().getConfiguration().screenWidthDp - 40, 420);
+        guide.getWindow().setLayout(Math.round(width * getResources().getDisplayMetrics().density),
+                WindowManager.LayoutParams.WRAP_CONTENT);
+    }
+
+    private String serviceKey() {
+        return new ComponentName(this, SwipeService.class).flattenToString();
+    }
+
+    private static boolean usesRedMagicServiceKey() {
+        // RedMagicOS 11.5 on the NX809J prefixes accessibility list keys only.
+        return "REDMAGIC".equalsIgnoreCase(Build.BRAND) && "NX809J".equalsIgnoreCase(Build.DEVICE);
+    }
+
+    private Intent serviceDetails() {
+        // Stock Android reserves this screen for privileged callers. Some OEMs expose it.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null;
+        Intent details = new Intent(DETAILS).putExtra(Intent.EXTRA_COMPONENT_NAME, serviceKey());
+        ResolveInfo match = getPackageManager().resolveActivity(details,
+                PackageManager.MATCH_DEFAULT_ONLY | PackageManager.MATCH_SYSTEM_ONLY);
+        if (match == null) return null;
+        ActivityInfo info = match.activityInfo;
+        if (!info.exported || (info.permission != null
+                && checkSelfPermission(info.permission) != PackageManager.PERMISSION_GRANTED)) {
+            return null;
+        }
+        return details.setClassName(info.packageName, info.name);
+    }
+
+    private void openSettings(Intent details) {
+        if (details != null) {
+            try {
+                startActivity(details);
+                return;
+            } catch (ActivityNotFoundException | SecurityException ignored) {
+                // Fall back if the system declines the direct launch.
+            }
+        }
+        // Settings versions read the highlight key from the intent or fragment arguments.
+        String key = usesRedMagicServiceKey() ? "app_data_usage_" + serviceKey() : serviceKey();
+        Bundle args = new Bundle();
+        args.putString(HIGHLIGHT_KEY, key);
+        Intent list = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                .putExtra(HIGHLIGHT_KEY, key)
+                .putExtra(":settings:show_fragment_args", args);
+        try {
+            startActivity(list);
+            // This Settings build scrolls to the service but does not tint its row.
+            if (usesRedMagicServiceKey() && SwipeService.connected() == null) {
+                Toast.makeText(this, R.string.settings_hint, Toast.LENGTH_SHORT).show();
+            }
+        } catch (ActivityNotFoundException | SecurityException e) {
+            Toast.makeText(this, R.string.settings_unavailable, Toast.LENGTH_LONG).show();
+        }
+    }
+}

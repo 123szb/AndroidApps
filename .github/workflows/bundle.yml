@@ -1,0 +1,29 @@
+name: Bundle APKs
+on:
+  push:
+    branches: [main]
+    paths: ['*/*.apk', 'tools/bundle.ps1', '.github/workflows/bundle.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: apk-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Bundle signed packages
+        shell: pwsh
+        run: ./tools/bundle.ps1
+      - name: Publish one download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "apps-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" \
+            dist/AndroidApps.zip dist/SHA256SUMS.txt --target "$GITHUB_SHA" \
+            --title "Android 应用合集 #$GITHUB_RUN_NUMBER" --notes-file dist/versions.md --latest

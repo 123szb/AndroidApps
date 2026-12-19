@@ -1,0 +1,6 @@
+plugins { id 'com.android.application' }
+android {
+ namespace = 'cn.qingskip.probe'
+ compileSdk = 36
+ defaultConfig { minSdk = 26; targetSdk = 36 }
+}

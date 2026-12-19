@@ -1,0 +1,8 @@
+<resources>
+    <string name="selection_count">保存选择  ·  %1$d 个应用</string>
+    <string name="traffic_heading">%1$s总流量</string>
+    <string name="traffic_sort">按%1$s排序  ▾</string>
+    <string name="traffic_label">%1$s%2$s</string>
+    <string name="traffic_v6">IPv6\u2002%1$s</string>
+    <string name="traffic_v4">IPv4\u2002%1$s</string>
+</resources>

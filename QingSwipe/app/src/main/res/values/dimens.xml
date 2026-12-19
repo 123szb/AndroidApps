@@ -1,0 +1,9 @@
+<resources>
+    <integer name="max_content_width">540</integer>
+    <dimen name="page_top">12dp</dimen>
+    <dimen name="gap">12dp</dimen>
+    <dimen name="button_gap">16dp</dimen>
+    <dimen name="panel_height">84dp</dimen>
+    <dimen name="panel_padding">16dp</dimen>
+    <dimen name="button_height">62dp</dimen>
+</resources>
