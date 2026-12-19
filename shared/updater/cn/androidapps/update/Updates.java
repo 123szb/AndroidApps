@@ -14,6 +14,22 @@ import android.widget.*;
 import java.util.concurrent.*;
 
 public final class Updates extends Activity {
+    /** Opt-in foreground check. Only the manual screen reports errors or requests access. */
+    public static void checkQuietly(Activity owner,java.util.function.Consumer<String> notifyNewer) {
+        android.content.Context app=owner.getApplicationContext();
+        new Thread(()->{
+            try {
+                String saved=new TokenStore(app).read();
+                if(saved==null)return;
+                String pkg=app.getPackageName();
+                long installed=Release.versionCode(app.getPackageManager().getPackageInfo(pkg,0));
+                Release latest=Release.latest(pkg,saved);
+                if(latest.code>installed)owner.runOnUiThread(()->{
+                    if(!owner.isFinishing()&&!owner.isDestroyed())notifyNewer.accept(latest.version);
+                });
+            }catch(Exception ignored){ /* Private repository may be unavailable. */ }
+        },"CheckRelease").start();
+    }
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private TokenStore store;
     private TextView status;
@@ -112,7 +128,7 @@ public final class Updates extends Activity {
             field.setText("");
             setup("已清除本应用保存的令牌。");
         });
-        label(page,"更新源  ·  123szb/AndroidApps\n仅在此页检查和下载当前应用的完整 APK。安装时 Android 会要求确认，更新会中断正在运行的任务，请先保存。",14);
+        label(page,"更新源  ·  123szb/AndroidApps\n仅在此页下载当前应用的完整 APK。安装时 Android 会要求确认，更新会中断正在运行的任务，请先保存。",14);
         try { token=store.read(); }
         catch(Exception invalidated) { store.clear(); }
         if(token==null) setup("首次使用需要私有仓库的只读授权。");

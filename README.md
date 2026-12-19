@@ -9,13 +9,13 @@
 | 轻滑 | [QingSwipe](./QingSwipe/README.md) | [轻滑 1.3](./QingSwipe/轻滑-1.3.apk) | 定时上滑，显示轨迹，支持随时停止 |
 | 青络 | [IPv6Pilot](./IPv6Pilot/README.md) | [青络 1.2](./IPv6Pilot/青络-1.2.apk) | 优先使用 IPv6，按应用统计流量 |
 | 轻跃 | [QingSkip](./QingSkip/README.md) | [轻跃 1.3](./QingSkip/轻跃-1.3.apk) | 自动跳过开屏广告，可选关闭广告弹窗 |
-| 拾音 | [ShiYin](./ShiYin/README.md) | [拾音 0.2.0](./ShiYin/拾音-0.2.0.apk) | 音乐采集、分曲、曲库搜索、我喜欢和后台播放 |
+| 拾音 | [ShiYin](./ShiYin/README.md) | [拾音 0.2.1](./ShiYin/拾音-0.2.1.apk) | 音乐采集、分曲、曲库搜索、我喜欢和后台播放 |
 | 双途 | [ShuangTu](./ShuangTu/README.md) | [双途 1.1](./ShuangTu/双途-1.1.apk) | 在 Wi-Fi 和蜂窝网络之间按连接选路 |
 | 流影 | [LiuYing](./LiuYing/README.md) | [流影 0.1.0](./LiuYing/流影-0.1.0.apk) | 游戏和视频补帧实验版、悬浮帧率监测 |
 
 ## 应用内更新
 
-旧版没有更新入口，先从上方下载合集或单独的 APK，按需覆盖安装一次。此后在各应用首页点「检查更新」。这是手动检查，不在后台定时联网。
+旧版没有更新入口，先从上方下载合集或单独的 APK，按需覆盖安装一次。此后在各应用首页点「检查更新」。拾音 0.2.1 起，保存只读授权后还会在进入前台时检查，只在发现新版时提醒。各应用均不在后台定时联网。
 
 1. 本仓库是私有的。首次使用时，在 GitHub 登录有访问权的账号，打开[创建细粒度令牌](https://github.com/settings/personal-access-tokens/new?name=AndroidApps&contents=read)，选择资源所有者 123szb，设置有效期。在 Only select repositories 中仅选择 AndroidApps，将 Contents 设为 Read-only，其他权限保留最小默认值。该权限也可读取本仓库源码。不要使用写权限令牌或把令牌发到聊天里。
 2. 回到应用粘贴令牌，点「检查更新」。各应用的授权互相隔离。可选用 Android Keystore 加密保存；取消勾选仅本次使用。使用「清除授权」移除本应用的本地记录。令牌失效时在 GitHub 重新生成，泄露时在 GitHub 撤销。

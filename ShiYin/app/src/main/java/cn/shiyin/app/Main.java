@@ -22,6 +22,10 @@ public class Main extends Activity {
     TextView status;
     LinearLayout page;
     boolean likedOnly;
+    Bundle positions=new Bundle();
+    int checkId;
+    String shownVersion="";
+    boolean resumed;
     String query="";
     EditText search;
     TextView count,empty;
@@ -34,7 +38,7 @@ public class Main extends Activity {
     final Handler handler=new Handler(Looper.getMainLooper());
     final Runnable refresh=new Runnable(){
         public void run(){
-            if(running!=Capture.active)draw();
+            if(running!=Capture.active){rememberPosition();draw();}
             else if(generation!=Capture.changed)reload();
             else if(playerRevision!=Playback.revision())refreshRows();
             if(!trash&&!likedOnly)status.setText(Capture.status);
@@ -46,13 +50,36 @@ public class Main extends Activity {
         super.onCreate(state);
         db=new Library(this);
         trash=state!=null&&state.getBoolean("trash");
-        if(state!=null){likedOnly=state.getBoolean("liked");query=state.getString("query","");}
+        if(state!=null){
+            likedOnly=state.getBoolean("liked");
+            positions=state.getBundle("positions");
+            if(positions==null)positions=new Bundle();
+            shownVersion=state.getString("shownVersion","");
+        }
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
     }
-    public void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("trash",trash);b.putBoolean("liked",likedOnly);b.putString("query",query);}
-    public void onResume(){super.onResume();draw();refresh.run();}
-    public void onPause(){handler.removeCallbacks(refresh);super.onPause();}
+    public void onSaveInstanceState(Bundle b){
+        rememberPosition();
+        super.onSaveInstanceState(b);
+        b.putBoolean("trash",trash);b.putBoolean("liked",likedOnly);
+        b.putBundle("positions",positions);b.putString("shownVersion",shownVersion);
+    }
+    @Override public void onStart(){
+        super.onStart();
+        int request=++checkId;
+        cn.androidapps.update.Updates.checkQuietly(this,version->{
+            if(request!=checkId||!resumed||Capture.active||shownVersion.equals(version))return;
+            shownVersion=version;
+            new AlertDialog.Builder(this).setTitle("拾音 "+version+" 可更新")
+                .setMessage("新版本已发布，是否前往更新？")
+                .setNegativeButton("稍后",null)
+                .setPositiveButton("查看更新",(d,i)->startActivity(new Intent(this,cn.androidapps.update.Updates.class)))
+                .show();
+        });
+    }
+    public void onResume(){super.onResume();resumed=true;draw();refresh.run();}
+    public void onPause(){resumed=false;rememberPosition();handler.removeCallbacks(refresh);super.onPause();}
 
     public void onDestroy(){db.close();super.onDestroy();}
     int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -111,10 +138,35 @@ public class Main extends Activity {
             .setNegativeButton("关闭",null).show();
     }
 
+    String pageKey(){return trash?"trash":likedOnly?"favorites":"library";}
+    void rememberPosition(){
+        if(list==null)return;
+        String key=pageKey();
+        positions.putString(key,query);
+        int first=list.getFirstVisiblePosition();
+        if(list.getChildCount()>0&&first>=0&&first<visible.size()){
+            positions.putLong(key+"Id",visible.get(first).id());
+            positions.putInt(key+"Index",first);
+            positions.putInt(key+"Offset",list.getChildAt(0).getTop()-list.getPaddingTop());
+        }else if(visible.isEmpty()){
+            positions.remove(key+"Id");
+        }
+    }
+    void restorePosition(){
+        String key=pageKey();
+        if(visible.isEmpty()||!positions.containsKey(key+"Id"))return;
+        long id=positions.getLong(key+"Id");
+        int index=Math.min(positions.getInt(key+"Index"),visible.size()-1);
+        for(int i=0;i<visible.size();i++){
+            if(visible.get(i).id()==id){index=i;break;}
+        }
+        list.setSelectionFromTop(index,positions.getInt(key+"Offset"));
+    }
     void switchPage(boolean favorites,boolean bin){
+        rememberPosition();
         getSystemService(android.view.inputmethod.InputMethodManager.class)
             .hideSoftInputFromWindow(page.getWindowToken(),0);
-        likedOnly=favorites;trash=bin;query="";
+        likedOnly=favorites;trash=bin;
         draw();
     }
     Runnable removeBack;
@@ -134,6 +186,7 @@ public class Main extends Activity {
         else super.onBackPressed();
     }
     void draw(){
+        query=positions.getString(pageKey(),"");
         if(Build.VERSION.SDK_INT>=33)updateBack();
         running=Capture.active;seek=null;
         page=new LinearLayout(this);
@@ -201,15 +254,18 @@ public class Main extends Activity {
         if(trash)button(heading,"清空回收站",WHITE,0xffab3737,()->{if(!tracks.isEmpty())erase(tracks);});
         list=new ListView(this);
         list.setDivider(new ColorDrawable(Color.TRANSPARENT));list.setDividerHeight(dp(6));
-        list.setPadding(0,dp(8),0,dp(16));list.setClipToPadding(false);
+        list.setPadding(0,0,0,dp(16));
         list.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         songs=new Songs();list.setAdapter(songs);
-        page.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout.LayoutParams listParams=new LinearLayout.LayoutParams(-1,0,1);
+        listParams.topMargin=dp(8);
+        page.addView(list,listParams);
         empty=label(page,"",15,MUTED,false);
         empty.setPadding(dp(8),dp(24),dp(8),0);
         list.setEmptyView(empty);
         setContentView(page);
         reload();
+        restorePosition();
     }
     void reload(){
         generation=Capture.changed;tracks=db.list(trash);filter();
