@@ -11,6 +11,7 @@
 | 轻跃 | [QingSkip](./QingSkip/README.md) | [轻跃 1.3](./QingSkip/轻跃-1.3.apk) | 自动跳过开屏广告，可选关闭广告弹窗 |
 | 拾音 | [ShiYin](./ShiYin/README.md) | [拾音 0.2.0](./ShiYin/拾音-0.2.0.apk) | 音乐采集、分曲、曲库搜索、我喜欢和后台播放 |
 | 双途 | [ShuangTu](./ShuangTu/README.md) | [双途 1.1](./ShuangTu/双途-1.1.apk) | 在 Wi-Fi 和蜂窝网络之间按连接选路 |
+| 流影 | [LiuYing](./LiuYing/README.md) | [流影 0.1.0](./LiuYing/流影-0.1.0.apk) | 游戏和视频补帧实验版、悬浮帧率监测 |
 
 ## 应用内更新
 

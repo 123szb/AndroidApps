@@ -6,6 +6,7 @@ $apps = [ordered]@{
     QingSkip = '轻跃'
     ShiYin = '拾音'
     ShuangTu = '双途'
+    LiuYing = '流影'
 }
 New-Item -ItemType Directory -Force dist | Out-Null
 $paths = foreach ($app in $apps.GetEnumerator()) {
