@@ -1,0 +1,17 @@
+plugins { id 'com.android.application' }
+android {
+    namespace = 'cn.yaojing.app'
+    compileSdk = 36
+    defaultConfig {
+        minSdk = 29
+        targetSdk = 36
+        versionCode = 1
+        versionName = '0.1'
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+android.sourceSets.main.java.srcDir rootProject.file('../shared/updater')

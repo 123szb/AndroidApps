@@ -7,6 +7,7 @@ $apps = [ordered]@{
     ShiYin = '拾音'
     ShuangTu = '双途'
     LiuYing = '流影'
+    YaoJing = '遥境'
 }
 New-Item -ItemType Directory -Force dist | Out-Null
 $assets = [Collections.Generic.List[object]]::new()
