@@ -26,7 +26,10 @@ final class LinkStats extends FrameLayout implements Runnable {
         sourceW=first==null?link.width:first.getWidth();
         sourceH=first==null?link.height:first.getHeight();
         stage=new FrameLayout(m);
-        addView(stage,new LayoutParams(-1,-1,Gravity.CENTER));
+        // MATCH_PARENT already subtracts the metric margins. Centering this
+        // container adds half the top inset again and clips the taskbar.
+        // Desk centers the desktop within the remaining area.
+        addView(stage,new LayoutParams(-1,-1,Gravity.TOP|Gravity.LEFT));
         latency=metric("延迟",0xff79e4c8);
         rate=metric("帧率",0xff9bbdff);
         traffic=metric("流量",0xffc1cfdf);
