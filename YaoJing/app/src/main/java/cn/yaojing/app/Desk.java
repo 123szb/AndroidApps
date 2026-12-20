@@ -7,29 +7,54 @@ final class Desk extends View {
     final Main owner;
     final Link link;
     Bitmap image;
-    float zoom=1,dx,dy,startX,startY,span,cx,cy;
-    boolean drag,multi,right;
-    int held;
+    int drawn;
+    private Bitmap lastDrawn;
+    float zoom=1,dx,dy,startX,startY,span,cx,cy,lastX,lastY,carryX,carryY;
+    boolean drag,multi,right,sliding,pad,tapEnabled;
+    int held,speed;
     final RectF dest=new RectF();
     final Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG);
-    final Runnable longPress=()->{if(!multi&&!drag){right=true;move(startX,startY);click(8);}};
-    final Runnable menu;
-    boolean waiting,second;
-    float lastX,lastY;
+    final Runnable longPress=()->{
+        if(!multi&&!drag&&!pad){right=true;move(startX,startY);click(8);}
+    };
     Desk(Main m,Link l){
         super(m);owner=m;link=l;setFocusableInTouchMode(true);setBackgroundColor(0xff081a21);
-        menu=()->{waiting=false;if(owner.desk==this)owner.panel.setVisibility(VISIBLE);};
+        pad=m.prefs.getBoolean("pad",true);
+        tapEnabled=m.prefs.getBoolean("tap",true);
+        speed=m.prefs.getInt("speed",50);
+    }
+    void cancelGesture(){
+        removeCallbacks(longPress);
+        if(drag)link.send(3,2,0);
+        drag=false;multi=true;held=0;
+    }
+    // Preserve fractional pointer motion so low sensitivity still allows fine positioning.
+    void relative(float x,float y){
+        float factor=(0.45f+speed*0.019f)/zoom;
+        carryX+=(x-lastX)*factor;carryY+=(y-lastY)*factor;
+        int sx=Math.round(carryX),sy=Math.round(carryY);
+        if(sx!=0||sy!=0)link.send(2,sx,sy);
+        carryX-=sx;carryY-=sy;
+        lastX=x;lastY=y;
     }
     void reset(){zoom=1;dx=dy=0;invalidate();}
     @Override protected void onDraw(Canvas c){
-        if(image==null)return;
+        if(image==null&&owner.video==null)return;
         float w=getWidth(),h=getHeight();
-        float s=Math.min(w/image.getWidth(),h/image.getHeight())*zoom;
-        float a=image.getWidth()*s,b=image.getHeight()*s;
+        float iw=image!=null?image.getWidth():link.width,ih=image!=null?image.getHeight():link.height;
+        float s=Math.min(w/iw,h/ih)*zoom;
+        float a=iw*s,b=ih*s;
         float mx=Math.max(0,(a-w)/2),my=Math.max(0,(b-h)/2);
         dx=Math.max(-mx,Math.min(mx,dx));dy=Math.max(-my,Math.min(my,dy));
         dest.set((w-a)/2+dx,(h-b)/2+dy,(w+a)/2+dx,(h+b)/2+dy);
-        c.drawBitmap(image,null,dest,paint);
+        if(image!=null){
+            c.drawBitmap(image,null,dest,paint);
+            if(lastDrawn!=image){drawn++;lastDrawn=image;}
+        }
+        else {
+            owner.video.setScaleX(a/w);owner.video.setScaleY(b/h);
+            owner.video.setTranslationX(dx);owner.video.setTranslationY(dy);
+        }
     }
     void move(float x,float y) {
         if(!dest.isEmpty())link.send(1,Math.round((x-dest.left)*65535/dest.width()),Math.round((y-dest.top)*65535/dest.height()));
@@ -39,13 +64,13 @@ final class Desk extends View {
         if(e.isFromSource(InputDevice.SOURCE_MOUSE))return mouse(e,false);
         int a=e.getActionMasked();float x=e.getX(),y=e.getY();
         if(a==MotionEvent.ACTION_DOWN){
-            second=waiting && Math.hypot(lastX-x,lastY-y)<ViewConfiguration.get(owner).getScaledDoubleTapSlop();
-            removeCallbacks(menu);waiting=false;
-            startX=x;startY=y;drag=right=multi=false;
-            if(dest.contains(x,y))postDelayed(longPress,550);
+            startX=lastX=x;startY=lastY=y;drag=right=multi=sliding=false;
+            carryX=carryY=span=0;
+            if(!pad&&dest.contains(x,y))postDelayed(longPress,550);
+        } else if(a==MotionEvent.ACTION_CANCEL){
+            cancelGesture();
         } else if(e.getPointerCount()>1){
-            removeCallbacks(longPress);multi=true;
-            if(drag){link.send(3,2,0);drag=false;}
+            cancelGesture();
             float d=(float)Math.hypot(x-e.getX(1),y-e.getY(1));
             float u=(x+e.getX(1))/2,v=(y+e.getY(1))/2;
             if(a==MotionEvent.ACTION_MOVE && span>0){
@@ -55,24 +80,32 @@ final class Desk extends View {
                 zoom=z;invalidate();
             }
             span=d;cx=u;cy=v;
-        } else if(a==MotionEvent.ACTION_MOVE&&!multi&&!right&&dest.contains(startX,startY)){
-            if(!drag && Math.hypot(x-startX,y-startY)>owner.dp(7)){
-                removeCallbacks(longPress);drag=true;move(startX,startY);link.send(3,2,1);
+        } else if(!multi&&!right){
+            float distance=(float)Math.hypot(x-startX,y-startY);
+            if(distance>ViewConfiguration.get(owner).getScaledTouchSlop()){
+                sliding=true;removeCallbacks(longPress);
             }
-            if(drag)move(x,y);
-        } else if(a==MotionEvent.ACTION_UP||a==MotionEvent.ACTION_CANCEL){
-            removeCallbacks(longPress);
-            if(drag) link.send(3,2,0);
-            else if(!multi&&!right&&a==MotionEvent.ACTION_UP){
-                if(second && dest.contains(x,y)){move(x,y);click(2);}
-                else {lastX=x;lastY=y;waiting=true;postDelayed(menu,ViewConfiguration.getDoubleTapTimeout());}
+            if(sliding && pad)relative(x,y);
+            else if(sliding && dest.contains(startX,startY)){
+                if(!drag){drag=true;move(startX,startY);link.send(3,2,1);}
+                move(x,y);
+            }
+            if(a==MotionEvent.ACTION_UP){
+                removeCallbacks(longPress);
+                if(drag){link.send(3,2,0);drag=false;}
+                else if(!sliding && !owner.controls.mouseDown){
+                    if(pad){
+                        // Windows resolves the two independent clicks using its own double-click interval.
+                        if(tapEnabled && e.getEventTime()-e.getDownTime()<350)click(2);
+                    }else if(dest.contains(x,y)){move(x,y);click(2);}
+                }
             }
         }
         return true;
     }
     @Override public void onPointerCaptureChange(boolean captured){
         super.onPointerCaptureChange(captured);
-        if(owner.desk==this)owner.capture.setText(captured?"释放":"捕获");
+        if(owner.desk==this && owner.controls!=null)owner.controls.captureChanged(captured);
         held=0;link.send(6,0,0);
     }
     @Override public boolean onCapturedPointerEvent(MotionEvent e){return mouse(e,true);}

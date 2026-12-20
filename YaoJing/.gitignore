@@ -3,5 +3,7 @@
 *.iml
 local.properties
 **/build/
+**/.cxx/
 *.jks
 *.keystore
+Windows/ffmpeg.exe

@@ -14,11 +14,13 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using System.Linq;
 
-[assembly:System.Reflection.AssemblyVersion("0.1.0.0")]
+[assembly:System.Reflection.AssemblyVersion("0.4.1.0")]
 class Host : Form {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"YaoJing");
     static readonly string Device = Path.Combine(Dir,"phone");
+    static readonly string Target = Path.Combine(Dir,"reverse-ipv6");
+    volatile string destination;
     readonly X509Certificate2 cert;
     readonly NotifyIcon tray = new NotifyIcon();
     readonly Label state = new Label();
@@ -74,16 +76,16 @@ class Host : Form {
         lock(gate) {
             if(current!=null) current.Close();
             pin=null;
-            if(revoke) File.Delete(Device);
+            if(revoke) {File.Delete(Device);File.Delete(Target);destination=null;}
         }
         RefreshState();
     }
     Host() {
         cert=Identity();
-        Text="遥境   /   Windows  0.1";
+        Text="遥境   /   Windows  0.4.1";
         Font=new Font("Microsoft YaHei UI",10);
         BackColor=Color.White; ForeColor=Color.FromArgb(16,58,73);
-        ClientSize=new Size(510,434); FormBorderStyle=FormBorderStyle.FixedSingle;
+        ClientSize=new Size(510,518); FormBorderStyle=FormBorderStyle.FixedSingle;
         MaximizeBox=false; StartPosition=FormStartPosition.CenterScreen;
         Add(state,"",20,460,38).Font=new Font(Font.FontFamily,14,FontStyle.Bold);
         Add(new Label(),"电脑地址   ·   同一网络优先填写 IPv4",66,462,24);
@@ -108,6 +110,17 @@ class Host : Form {
         };
         if(Environment.GetCommandLineArgs().Contains("--enable-startup")) auto.Checked=true;
         Add(new Label(),"关闭窗口后仍在托盘运行。右键托盘图标可退出。\n请保持电脑唤醒并解锁，勿向他人展示配对码。",368,464,58);
+        Add(new Label(),"反向 IPv6 · 手机移动网络地址（清空并保存可关闭）",424,465,25);
+        destination=File.Exists(Target)?File.ReadAllText(Target):null;
+        var mobile=Add(new TextBox(),destination??"",457,367,34);
+        Add(new Button(),"保存",451,84,40,401).Click+=delegate {
+            string s=mobile.Text.Trim();
+            IPAddress ip;
+            if(s.Length==0){File.Delete(Target);destination=null;return;}
+            if(!File.Exists(Device)|| !IPAddress.TryParse(s,out ip) || ip.AddressFamily!=AddressFamily.InterNetworkV6 ||
+                (ip.GetAddressBytes()[0]&224)!=32){ MessageBox.Show("请先绑定手机，再填写手机的全球单播 IPv6。");return; }
+            File.WriteAllText(Target,ip.ToString());destination=ip.ToString();
+        };
         tray.ContextMenu=new ContextMenu();
         tray.ContextMenu.MenuItems.Add("打开遥境",delegate { ShowHost(); });
         tray.ContextMenu.MenuItems.Add("断开并暂停",delegate { if(!paused){ paused=true; pause.Text="恢复连接"; Disconnect(false); } });
@@ -131,6 +144,56 @@ class Host : Form {
         RefreshState(); tray.Visible=true;
         listener.Server.DualMode=true; listener.Server.ExclusiveAddressUse=true; listener.Start();
         new Thread(Accept){IsBackground=true}.Start();
+        new Thread(Discover){IsBackground=true}.Start();
+        new Thread(Reverse){IsBackground=true}.Start();
+    }
+    static byte[] Candidates(){
+        var ips=NetworkInterface.GetAllNetworkInterfaces()
+            .Where(n=>n.OperationalStatus==OperationalStatus.Up &&
+                (n.NetworkInterfaceType==NetworkInterfaceType.Wireless80211 ||
+                (n.NetworkInterfaceType==NetworkInterfaceType.Ethernet && n.GetIPProperties().GatewayAddresses.Count>0)))
+            .OrderByDescending(n=>n.NetworkInterfaceType==NetworkInterfaceType.Wireless80211)
+            .SelectMany(n=>n.GetIPProperties().UnicastAddresses.Select(a=>a.Address))
+            .Where(ip=>ip.AddressFamily==AddressFamily.InterNetwork || (ip.GetAddressBytes()[0]&224)==32)
+            .Distinct().Take(8);
+        return Encoding.ASCII.GetBytes(string.Join(",",ips));
+    }
+    // A paired phone can request fresh addresses. No reusable credential on the LAN.
+    void Discover(){
+        try{
+            using(var udp=new UdpClient(39861)){
+                var peer=new IPEndPoint(IPAddress.Any,0);
+                while(true){
+                    try{
+                        byte[] q=udp.Receive(ref peer);
+                        if(paused || q.Length!=48 || !File.Exists(Device))continue;
+                        using(var mac=new HMACSHA256(Encoding.ASCII.GetBytes(File.ReadAllText(Device)))){
+                            byte[] expected=mac.ComputeHash(q,0,16);
+                            int diff=0;
+                            for(int i=0;i<32;i++)diff|=expected[i]^q[16+i];
+                            if(diff!=0)continue;
+                            byte[] data=q.Take(16).Concat(Candidates()).ToArray();
+                            byte[] reply=data.Concat(mac.ComputeHash(data)).ToArray();
+                            udp.Send(reply,reply.Length,peer);
+                        }
+                    }catch(Exception){Thread.Sleep(100);}
+                }
+            }
+        }catch(SocketException){ /* Saved addresses still work if UDP is unavailable. */ }
+    }
+    void Reverse(){
+        while(true){
+            Thread.Sleep(5000);
+            string target=destination;
+            if(paused || target==null || !File.Exists(Device))continue;
+            lock(gate) if(current!=null)continue;
+            try{
+                using(var c=new TcpClient(AddressFamily.InterNetworkV6)){
+                    if(c.ConnectAsync(IPAddress.Parse(target),39862).Wait(3000) && target==destination)
+                        Serve(c,true);
+                }
+            }catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex);}
+        }
     }
     void Accept() {
         while(true) {
@@ -139,12 +202,13 @@ class Host : Form {
             ThreadPool.QueueUserWorkItem(delegate { try{ Serve(c); }catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex);} finally{c.Close(); slots.Release();} });
         }
     }
-    void Serve(TcpClient c) {
+    void Serve(TcpClient c,bool reverse=false) {
         c.NoDelay=true; c.ReceiveTimeout=10000; c.SendTimeout=6000;
         using(var tls=new SslStream(c.GetStream(),false)) {
             tls.AuthenticateAsServer(cert,false,SslProtocols.Tls12,false);
             var r=new BinaryReader(tls);
-            if(r.ReadByte()!=1) return;
+            int version=r.ReadByte();
+            if(version!=1 && version!=2) return;
             string attempt=Encoding.ASCII.GetString(r.ReadBytes(8));
             byte[] secret=r.ReadBytes(32);
             if(secret.Length!=32) return;
@@ -161,8 +225,13 @@ class Host : Form {
             }
             try {
                 tls.WriteByte(1);
+                if(attempt=="AUTO----"){
+                    byte[] data=Candidates();
+                    var writer=new BinaryWriter(tls);
+                    writer.Write(-61); writer.Write(data.Length); writer.Write(data); writer.Flush();
+                }
                 BeginInvoke((Action)delegate { Hide(); RefreshState(); tray.ShowBalloonTip(2500,"遥境","已授权的手机正在控制电脑",ToolTipIcon.Info); });
-                Desktop.Run(c,tls,r);
+                Desktop.Run(c,tls,r,version==2 && File.Exists(Video.Tool),reverse);
             } finally { lock(gate) current=null; }
         }
     }

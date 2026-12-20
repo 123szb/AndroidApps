@@ -14,7 +14,10 @@ import javax.net.ssl.*;
 final class Link implements X509TrustManager {
     final Main owner;
     final String address, fingerprint, pin;
-    final Socket socket = new Socket();
+    volatile Socket socket = new Socket();
+    volatile ServerSocket listener;
+    boolean reverse,auto;
+    int width,height;
     final ArrayBlockingQueue<byte[]> events = new ArrayBlockingQueue<>(512);
     volatile boolean closed;
     Thread sender;
@@ -23,7 +26,7 @@ final class Link implements X509TrustManager {
         this.owner=owner;
         this.address=address;
         fingerprint=code.substring(0,24);
-        pin=code.length()==32?code.substring(24):"--------";
+        pin=code.length()==32?code.substring(24):"AUTO----";
     }
 
     public void checkServerTrusted(X509Certificate[] chain,String auth) throws CertificateException {
@@ -41,27 +44,107 @@ final class Link implements X509TrustManager {
     }
     public X509Certificate[] getAcceptedIssuers(){return new X509Certificate[0];}
 
+    volatile long lastInput;
     void send(int op,int x,int y) {
+        if(op>0&&op!=6)lastInput=System.nanoTime();
         if(!closed && !events.offer(ByteBuffer.allocate(9).order(ByteOrder.LITTLE_ENDIAN)
                 .put((byte)op).putInt(x).putInt(y).array())) close();
     }
     void close() {
         closed=true;
         if(sender!=null) sender.interrupt();
+        try {if(listener!=null)listener.close();} catch(IOException ignored){}
         try {socket.close();} catch(IOException ignored){}
+    }
+    String discover() throws Exception {
+        byte[] secret=Base64.decode(owner.prefs.getString("phone."+fingerprint,""),Base64.DEFAULT);
+        if(secret.length!=32)return "";
+        byte[] digest=MessageDigest.getInstance("SHA-256").digest(secret);
+        StringBuilder hex=new StringBuilder();
+        for(byte b:digest)hex.append(String.format(java.util.Locale.ROOT,"%02X",b&255));
+        javax.crypto.Mac mac=javax.crypto.Mac.getInstance("HmacSHA256");
+        mac.init(new javax.crypto.spec.SecretKeySpec(hex.toString().getBytes("US-ASCII"),"HmacSHA256"));
+        byte[] nonce=new byte[16];new SecureRandom().nextBytes(nonce);
+        byte[] query=ByteBuffer.allocate(48).put(nonce).put(mac.doFinal(nonce)).array();
+        try(DatagramSocket udp=new DatagramSocket()){
+            udp.setBroadcast(true);
+            for(int i=0;i<2&&!closed;i++){
+                udp.send(new DatagramPacket(query,query.length,InetAddress.getByName("255.255.255.255"),39861));
+                udp.setSoTimeout(500);
+                byte[] buf=new byte[512];
+                DatagramPacket p=new DatagramPacket(buf,buf.length);
+                try{udp.receive(p);}catch(SocketTimeoutException timeout){continue;}
+                int end=p.getLength()-32;
+                if(end<=16||!java.util.Arrays.equals(nonce,java.util.Arrays.copyOf(buf,16)))continue;
+                mac.update(buf,0,end);
+                if(MessageDigest.isEqual(mac.doFinal(),java.util.Arrays.copyOfRange(buf,end,end+32)))
+                    return new String(buf,16,end-16,"US-ASCII");
+            }
+        }
+        return "";
+    }
+    // Keep socket pointing at the raw transport. Closing TLS on the UI thread writes a close alert.
+    SSLSocket connectSaved(SSLContext ctx) throws Exception {
+        java.util.Set<String> tried=new java.util.LinkedHashSet<>();
+        Exception last=new NoRouteToHostException();
+        String cached=address+","+owner.prefs.getString("alternates","");
+        String fresh="";
+        for(int pass=0;pass<3&&!closed;pass++){
+            if(pass==1){
+                try{fresh=discover();}catch(Exception unavailable){fresh="";}
+            }
+            boolean v6=pass!=2;
+            String list=pass==0?cached:pass==1?fresh:fresh+","+cached;
+            for(String ip:list.split(",")){
+                if(closed)throw new IOException();
+                if(ip.contains(":")!=v6||!android.net.InetAddresses.isNumericAddress(ip))continue;
+                String host=android.net.InetAddresses.parseNumericAddress(ip).getHostAddress();
+                if(!tried.add(host))continue;
+                try{
+                    socket=new Socket();
+                    if(closed)throw new IOException();
+                    socket.connect(new InetSocketAddress(host,39861),1500);
+                    socket.setSoTimeout(3500);
+                    SSLSocket secure=(SSLSocket)ctx.getSocketFactory().createSocket(socket,host,39861,true);
+                    secure.setEnabledProtocols(new String[]{"TLSv1.2"});
+                    secure.startHandshake();
+                    return secure;
+                }catch(IOException ex){last=ex;socket.close();}
+            }
+        }
+        throw last;
     }
     void start() {
         new Thread(()->{
             String error="连接已中断，请检查电脑状态";
             try {
-                socket.connect(new InetSocketAddress(address,39861),5500);
-                socket.setSoTimeout(12000);
-                socket.setTcpNoDelay(true);
                 SSLContext ctx=SSLContext.getInstance("TLS");
                 ctx.init(null,new TrustManager[]{this},null);
-                SSLSocket tls=(SSLSocket)ctx.getSocketFactory().createSocket(socket,address,39861,true);
-                tls.setEnabledProtocols(new String[]{"TLSv1.2"});
-                tls.startHandshake();
+                String connected=address;
+                SSLSocket tls=null;
+                if(auto){
+                    tls=connectSaved(ctx);
+                    connected=socket.getInetAddress().getHostAddress();
+                }
+                else if(reverse){
+                    listener=new ServerSocket();
+                    try{
+                        listener.setReuseAddress(true);
+                        listener.bind(new InetSocketAddress(InetAddress.getByName(address),39862),2);
+                        listener.setSoTimeout(35000);
+                        if(closed)return;
+                        socket=listener.accept();
+                        if(closed)return;
+                    }finally{listener.close();}
+                }else socket.connect(new InetSocketAddress(address,39861),5500);
+                socket.setSoTimeout(12000);
+                socket.setTcpNoDelay(true);
+                if(!auto){
+                    tls=(SSLSocket)ctx.getSocketFactory().createSocket(socket,address,39861,true);
+                    tls.setEnabledProtocols(new String[]{"TLSv1.2"});
+                    tls.startHandshake();
+                }
+                if(closed)return;
                 SharedPreferences prefs=owner.prefs;
                 String key="phone."+fingerprint;
                 byte[] secret=new byte[32];
@@ -72,13 +155,13 @@ final class Link implements X509TrustManager {
                 }
                 DataInputStream in=new DataInputStream(new BufferedInputStream(tls.getInputStream()));
                 DataOutputStream out=new DataOutputStream(tls.getOutputStream());
-                out.writeByte(1); out.writeBytes(pin); out.write(secret);
+                out.writeByte(2); out.writeBytes(pin); out.write(secret);
                 int result=in.readUnsignedByte();
                 if(result!=1) {
                     error=result==2?"电脑暂停或正在使用":"配对失败，请在电脑端重新生成配对码或解除旧绑定";
                     return;
                 }
-                prefs.edit().putString("address",address).putString("id",fingerprint).apply();
+                if(!reverse)prefs.edit().putString("address",connected).putString("id",fingerprint).apply();
                 sender=new Thread(()->{
                     try {while(!closed) out.write(events.take());}
                     catch(Exception ignored){close();}
@@ -86,6 +169,23 @@ final class Link implements X509TrustManager {
                 sender.start();
                 while(!closed) {
                     int n=Integer.reverseBytes(in.readInt());
+                    if(n==-61){
+                        int size=Integer.reverseBytes(in.readInt());
+                        if(size<0||size>400)throw new IOException();
+                        byte[] ips=new byte[size];in.readFully(ips);
+                        if(!closed)prefs.edit().putString("alternates",new String(ips,"US-ASCII")).apply();
+                        continue;
+                    }
+                    if(n==-60){
+                        width=Integer.reverseBytes(in.readInt());height=Integer.reverseBytes(in.readInt());
+                        if(width<1||height<1||width>4096||height>4096)throw new IOException();
+                        CompletableFuture<StreamView> next=new CompletableFuture<>();
+                        owner.runOnUiThread(()->{
+                            if(owner.link==this&&!closed){owner.frame(null);next.complete(owner.video);}
+                        });
+                        next.get(4,TimeUnit.SECONDS).decode(in);
+                        return;
+                    }
                     if(n<0 || n>8000000) throw new IOException();
                     if(n==0){send(0,0,0);continue;}
                     byte[] buf=new byte[n]; in.readFully(buf);
@@ -103,7 +203,7 @@ final class Link implements X509TrustManager {
             } catch(SSLHandshakeException ex){error="无法确认电脑身份，请核对地址和配对码";}
             catch(SocketTimeoutException | ConnectException | UnknownHostException | NoRouteToHostException e){
                 error="连接超时或不可达，请检查地址、电脑端和网络";
-            } catch(Exception ignored){}
+            } catch(Exception failure){android.util.Log.w("YaoJingFrame",failure.getClass().getSimpleName());}
             finally {
                 close();
                 String reason=error;

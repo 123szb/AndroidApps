@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(linkstats C)
+add_library(linkstats SHARED linkstats.c)
+target_link_options(linkstats PRIVATE "-Wl,-z,max-page-size=16384")
+target_link_libraries(linkstats EGL)

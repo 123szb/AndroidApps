@@ -87,19 +87,25 @@ class Desktop {
             }
         }
     }
-    public static void Run(TcpClient c,Stream stream,BinaryReader r) {
+    public static void Run(TcpClient c,Stream stream,BinaryReader r,bool video,bool reverse) {
         var input=new Desktop();
         var next=new AutoResetEvent(true);
+        var ahead=new Semaphore(16,16);
+        var encoder=new Video();
         var worker=new Thread(delegate() {
-            try{ Frames(stream,next); } catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex);}
+            try{ if(video)encoder.Run(stream,ahead,reverse);else Frames(stream,next); } catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex);}
             finally{ c.Close(); }
         }){IsBackground=true};
         worker.Start();
         try {
             while(true) {
                 int op=r.ReadByte(), x=r.ReadInt32(), y=r.ReadInt32();
-                if(op==0) next.Set(); else input.Input(op,x,y);
+                if(op==0) {if(video){encoder.Configure(x,y);ahead.Release();}else next.Set();} else input.Input(op,x,y);
             }
-        } finally { input.Release(); c.Close(); next.Set(); if(worker.Join(800)) next.Dispose(); }
+        } finally {
+            input.Release(); c.Close(); next.Set();
+            try { ahead.Release(); } catch(SemaphoreFullException){}
+            if(worker.Join(800)) {next.Dispose();ahead.Dispose();}
+        }
     }
 }
