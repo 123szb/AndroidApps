@@ -134,12 +134,17 @@ final class Controls extends Kit {
         head.addView(title,new LinearLayout.LayoutParams(0,-1,1));
         head.addView(key("收起",0,()->show(0)),d(56),-1);
         TextView stats=text("",12,LIGHT);row(body,stats,28,0);
+        LinkStats metrics=m.metrics;
+        TextView performance=text("",12,MUTED);
+        if(metrics.fullscreen&&metrics.visible)row(body,performance,28,0);
         LinearLayout choices=stack(true);
         stats.post(new Runnable(){public void run(){
             if(page!=1||m.controls!=Controls.this||!stats.isAttachedToWindow())return;
             String path=link.reverse?"移动 IPv6":link.socket.getInetAddress() instanceof java.net.Inet6Address?"IPv6":"IPv4";
             stats.setText(path+"   ·   "+(m.video==null?"JPEG":"H.264   ·   "+m.video.width+" × "+m.video.height+
                 "   ·   屏幕 "+Math.round(getHz())+" Hz"));
+            if(metrics.fullscreen&&metrics.visible)
+                performance.setText(metrics.latency.getText()+"    "+metrics.rate.getText()+"    "+metrics.traffic.getText());
             for(int i=0;i<choices.getChildCount();i++){
                 TextView item=(TextView)choices.getChildAt(i);
                 int target=(Integer)item.getTag();
@@ -149,8 +154,10 @@ final class Controls extends Kit {
             stats.postDelayed(this,1200);
         }});
         LinearLayout tools=stack(true);row(body,tools,44,8);
-        share(tools,key(m.rotationTitle(),BLUE,()->{hide();m.rotateScreen();}),44,2);
-        share(tools,key("适应",TILE,()->{desk.reset();hide();}),44,2);
+        share(tools,key(m.rotationTitle(),TILE,()->{hide();m.rotateScreen();}),44,2);
+        share(tools,key("适应",metrics.fullscreen?TILE:BLUE,()->{metrics.setFullscreen(false);hide();}),44,2);
+        share(tools,key("全屏",metrics.fullscreen?BLUE:TILE,()->{metrics.setFullscreen(true);hide();}),44,2);
+        externalMouse(body);
         TextView privacy=key("",TILE,()->link.setPrivacy(link.privacy!=1));
         row(body,privacy,42,8);
         privacy.post(new Runnable(){
@@ -169,7 +176,7 @@ final class Controls extends Kit {
                 privacy.postDelayed(this,250);
             }
         });
-        check(body,"显示性能数据",m.metrics.visible,"metrics",m.metrics::setMetrics);
+        if(!metrics.fullscreen)check(body,"显示性能数据",metrics.visible,"metrics",metrics::setMetrics);
         if(m.video!=null){
             row(body,text("目标帧率  ·  每分钟流量",13,MUTED),28,8);
             row(body,choices,55,0);
@@ -218,6 +225,26 @@ final class Controls extends Kit {
             });row(body,bar,38,0);
         }
         TextView stop=key("断开连接",0xff412734,()->m.finishLink("已断开"));stop.setTextColor(RED);row(body,stop,46,14);
+    }
+    void externalMouse(LinearLayout body){
+        LinearLayout head=stack(true);row(body,head,36,10);
+        TextView label=text("外接鼠标灵敏度    "+desk.mousePercent+"%",13,WHITE);
+        head.addView(label,new LinearLayout.LayoutParams(0,-1,1));
+        SeekBar bar=new SeekBar(m);
+        bar.setContentDescription("外接鼠标灵敏度");
+        bar.setMax(30);bar.setProgress((desk.mousePercent-50)/5);
+        head.addView(key("重置",TILE,()->bar.setProgress(10)),d(56),d(34));
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar b,int n,boolean user){
+                desk.mousePercent=50+n*5;
+                desk.resetMouse();
+                label.setText("外接鼠标灵敏度    "+desk.mousePercent+"%");
+                m.prefs.edit().putInt("mousePercent",desk.mousePercent).apply();
+            }
+            public void onStartTrackingTouch(SeekBar b){}
+            public void onStopTrackingTouch(SeekBar b){}
+        });
+        row(body,bar,40,0);
     }
     void check(LinearLayout body,String title,boolean initial,String id,java.util.function.Consumer<Boolean> set){
         Switch sw=new Switch(m);sw.setText(title);sw.setTextColor(WHITE);sw.setTextSize(14);sw.setChecked(initial);

@@ -19,7 +19,7 @@ final class LinkStats extends FrameLayout implements Runnable {
 
 
     boolean vertical;
-    boolean visible;
+    boolean visible,fullscreen;
 
     LinkStats(Main m,Link link,Bitmap first){
         super(m);owner=m;session=link;
@@ -33,11 +33,23 @@ final class LinkStats extends FrameLayout implements Runnable {
         latency=metric("延迟",0xff79e4c8);
         rate=metric("帧率",0xff9bbdff);
         traffic=metric("流量",0xffc1cfdf);
-        setMetrics(m.prefs.getBoolean("metrics",true));
+        restoreLayout();
+    }
+    String layoutKey(){
+        return owner.landscape()?"fillLandscape":"fillPortrait";
+    }
+    void restoreLayout(){
+        fullscreen=owner.prefs.getBoolean(layoutKey(),false);
+        setMetrics(owner.prefs.getBoolean("metrics",true));
+    }
+    void setFullscreen(boolean enabled){
+        owner.prefs.edit().putBoolean(layoutKey(),enabled).apply();
+        restoreLayout();
+        owner.desk.reset();
     }
     void setMetrics(boolean enabled){
         visible=enabled;
-        for(TextView t:new TextView[]{latency,rate,traffic})t.setVisibility(enabled?VISIBLE:GONE);
+        for(TextView t:new TextView[]{latency,rate,traffic})t.setVisibility(enabled&&!fullscreen?VISIBLE:GONE);
         requestLayout();
     }
     TextView metric(String label,int color){
@@ -52,11 +64,11 @@ final class LinkStats extends FrameLayout implements Runnable {
         int w=MeasureSpec.getSize(ws),h=MeasureSpec.getSize(hs);
         int spareX=(w-Math.round(h*sourceW/(float)sourceH))/2;
         int spareY=(h-Math.round(w*sourceH/(float)sourceW))/2;
-        vertical=spareX>=owner.dp(76);
+        vertical=!fullscreen && spareX>=owner.dp(76);
         int side=vertical&&visible?owner.dp(76):0;
         // Keep the native fit whenever letterboxing already makes room. At full
         // bleed reserve a narrow row, including when the user zooms the video.
-        int top=vertical||!visible?0:owner.dp(32);
+        int top=fullscreen||vertical||!visible?0:owner.dp(32);
         LayoutParams scene=(LayoutParams)stage.getLayoutParams();
         scene.setMargins(side,top,side,spareY>=top?top:0);
         int unit=vertical?side:Math.min(w/3,owner.dp(150));

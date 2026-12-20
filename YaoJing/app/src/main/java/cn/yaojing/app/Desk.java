@@ -11,7 +11,8 @@ final class Desk extends View {
     private Bitmap lastDrawn;
     float zoom=1,dx,dy,startX,startY,span,cx,cy,lastX,lastY,carryX,carryY;
     boolean drag,multi,right,sliding,pad,tapEnabled;
-    int held,speed;
+    int held,speed,mousePercent;
+    final MouseAxis mouseX=new MouseAxis(),mouseY=new MouseAxis();
     final RectF dest=new RectF();
     final Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG);
     final Runnable longPress=()->{
@@ -22,8 +23,13 @@ final class Desk extends View {
         pad=m.prefs.getBoolean("pad",true);
         tapEnabled=m.prefs.getBoolean("tap",true);
         speed=m.prefs.getInt("speed",50);
+        mousePercent=m.prefs.getInt("mousePercent",100);
+    }
+    void resetMouse(){
+        mouseX.reset();mouseY.reset();
     }
     void cancelGesture(){
+        resetMouse();
         removeCallbacks(longPress);
         if(drag)link.send(3,2,0);
         drag=false;multi=true;held=0;
@@ -37,13 +43,18 @@ final class Desk extends View {
         carryX-=sx;carryY-=sy;
         lastX=x;lastY=y;
     }
-    void reset(){zoom=1;dx=dy=0;invalidate();}
+    void reset(){zoom=1;dx=dy=0;resetMouse();invalidate();}
+    @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
+        super.onSizeChanged(w,h,oldW,oldH);
+        resetMouse();
+    }
     @Override protected void onDraw(Canvas c){
         if(image==null&&owner.video==null)return;
         float w=getWidth(),h=getHeight();
         float iw=image!=null?image.getWidth():link.width,ih=image!=null?image.getHeight():link.height;
         float s=Math.min(w/iw,h/ih)*zoom;
-        float a=iw*s,b=ih*s;
+        boolean fill=owner.metrics!=null&&owner.metrics.fullscreen;
+        float a=fill?w*zoom:iw*s,b=fill?h*zoom:ih*s;
         float mx=Math.max(0,(a-w)/2),my=Math.max(0,(b-h)/2);
         dx=Math.max(-mx,Math.min(mx,dx));dy=Math.max(-my,Math.min(my,dy));
         dest.set((w-a)/2+dx,(h-b)/2+dy,(w+a)/2+dx,(h+b)/2+dy);
@@ -64,6 +75,7 @@ final class Desk extends View {
         if(e.isFromSource(InputDevice.SOURCE_MOUSE))return mouse(e);
         int a=e.getActionMasked();float x=e.getX(),y=e.getY();
         if(a==MotionEvent.ACTION_DOWN){
+            resetMouse();
             requestUnbufferedDispatch(e);
             startX=lastX=x;startY=lastY=y;drag=right=multi=sliding=false;
             carryX=carryY=span=0;
@@ -134,10 +146,12 @@ final class Desk extends View {
         if(!controlsDesktop())return false;
         int a=e.getActionMasked();
         if(a==MotionEvent.ACTION_HOVER_EXIT)return true;
-        if(a==MotionEvent.ACTION_CANCEL){held=0;link.send(6,0,0);return true;}
+        if(a==MotionEvent.ACTION_CANCEL){held=0;resetMouse();link.send(6,0,0);return true;}
         if(dest.contains(e.getX(),e.getY()) || held!=0){
-            link.send(1,axis(e.getX(),dest.left,dest.width()),axis(e.getY(),dest.top,dest.height()));
-        }else return true;
+            float x=mouseX.map(e.getX(),Math.max(0,dest.left),Math.min(getWidth(),dest.right)-1,mousePercent);
+            float y=mouseY.map(e.getY(),Math.max(0,dest.top),Math.min(getHeight(),dest.bottom)-1,mousePercent);
+            link.send(1,axis(x,dest.left,dest.width()),axis(y,dest.top,dest.height()));
+        }else {resetMouse();return true;}
         if(a==MotionEvent.ACTION_HOVER_ENTER||a==MotionEvent.ACTION_HOVER_MOVE)return true;
         if(a==MotionEvent.ACTION_SCROLL)link.send(4,0,Math.round(120*e.getAxisValue(MotionEvent.AXIS_VSCROLL)));
         int mask=e.getButtonState();

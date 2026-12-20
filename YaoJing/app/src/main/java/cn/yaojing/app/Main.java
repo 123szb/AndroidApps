@@ -139,7 +139,7 @@ public class Main extends Activity {
     @Override public void onConfigurationChanged(Configuration config){
         super.onConfigurationChanged(config);
         if(controls!=null){
-            controls.hide();controls.layout();desk.reset();
+            controls.hide();controls.layout();metrics.restoreLayout();desk.reset();
         }else if(link==null&&landing!=null){
             Home old=landing;home(old.status.getText().toString());
             landing.host.setText(old.host.getText());
