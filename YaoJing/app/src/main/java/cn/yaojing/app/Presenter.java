@@ -32,34 +32,49 @@ final class Presenter implements Choreographer.FrameCallback {
     SurfaceTexture texture;
     Surface decoder;
     int pending,head,program,matrix;
-    boolean dirty,timing;
+    boolean dirty,timing,submitted;
     long lastImage=-1,deadline,lastPresent;
     int written;
     volatile boolean stopping;
     volatile int fps=-1;
     volatile boolean responsive;
-    private final ConcurrentLinkedQueue<Integer> decoded=new ConcurrentLinkedQueue<>();
-    private volatile MediaCodec codec;
-    private long priming;
-    private boolean playing;
-    void offer(MediaCodec c,int index){
+    private final java.util.ArrayDeque<Integer> decoded=new java.util.ArrayDeque<>();
+    private MediaCodec codec;
+    private final long[] imageTimes=new long[ids.length];
+    private long markedImage;
+    private int markedAt;
+    private volatile long measuredAt;
+    private volatile int roundTrip;
+
+    // Tag the first decoded image following the echoed marker. If it is dropped,
+    // wait for the first *presented* replacement. Both clocks are phone monotonic.
+    void mark(long image,int sent){
+        handler.post(()->{markedAt=sent;markedImage=image;});
+    }
+    int roundTripMs(){
+        return System.nanoTime()-measuredAt<2_500_000_000L?roundTrip:0;
+    }
+
+    private boolean interactive(){
+        return responsive && System.nanoTime()-view.link.lastInput<400_000_000L;
+    }
+    // A buffer released to SurfaceTexture still has to be latched and drawn.
+    // During input, bypass the playout queue instead of waiting an extra vsync.
+    synchronized void offer(MediaCodec c,int index){
         codec=c;
+        if(interactive()){
+            while(!decoded.isEmpty())c.releaseOutputBuffer(decoded.remove(),false);
+            c.releaseOutputBuffer(index,true);
+            return;
+        }
         decoded.add(index);
     }
-    private void releaseNext(long now){
+    private synchronized void releaseNext(){
         if(decoded.isEmpty())return;
-        boolean interacting=responsive && now-view.link.lastInput<350_000_000L;
-        if(!playing&&!interacting){
-            if(priming==0)priming=now;
-            if(decoded.size()<3 && now-priming<25_000_000L)return;
-            playing=true;
-        }
-        // Keep a small cushion against network bursts without letting old frames accumulate.
-        int max=interacting?1:(view.target==60?3:5);
+        int max=responsive?1:(view.target==60?3:5);
         while(decoded.size()>max)codec.releaseOutputBuffer(decoded.remove(),false);
         codec.releaseOutputBuffer(decoded.remove(),true);
     }
-
     Presenter(StreamView v){view=v;responsive=v.link.owner.prefs.getBoolean("responsive",true);}
     Surface start(Surface target) throws Exception {
         render.start();handler=new Handler(render.getLooper());
@@ -84,6 +99,7 @@ final class Presenter implements Choreographer.FrameCallback {
         context=eglCreateContext(display,cfg[0],EGL_NO_CONTEXT,new int[]{EGL_CONTEXT_CLIENT_VERSION,2,EGL_NONE},0);
         window=eglCreateWindowSurface(display,cfg[0],target,new int[]{EGL_NONE},0);
         if(!eglMakeCurrent(display,window,window,context))throw new IllegalStateException("EGL surface");
+        eglSwapInterval(display,0);
         timing=enableTiming();
         program=glCreateProgram();
         shader(GL_VERTEX_SHADER,"attribute vec2 p; uniform mat4 uv; varying vec2 v; void main(){gl_Position=vec4(p,0.,1.);v=(uv*vec4(p*.5+.5,0.,1.)).xy;}");
@@ -104,7 +120,11 @@ final class Presenter implements Choreographer.FrameCallback {
         glTexParameteri(targetId,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
         texture=new SurfaceTexture(tmp[0]);
         texture.setDefaultBufferSize(view.link.width,view.link.height);
-        texture.setOnFrameAvailableListener(t->dirty=true,handler);
+        texture.setOnFrameAvailableListener(t->{
+            if(stopping||view.link.closed)return;
+            dirty=true;
+            if(interactive()&&!submitted)try{drawLatest();}catch(RuntimeException e){view.link.close();}
+        },handler);
         decoder=new Surface(texture);
     }
     void shader(int kind,String source){
@@ -118,6 +138,14 @@ final class Presenter implements Choreographer.FrameCallback {
         while(pending>0){
             long t=presentTime(ids[head]);
             if(t==-2 && pending<16)break;
+            if(t>lastPresent && markedImage>0 && imageTimes[head]>=markedImage && imageTimes[head]<=t){
+                int elapsed=(int)(t/1_000_000L)-markedAt;
+                if(elapsed>0 && elapsed<10000){
+                    roundTrip=elapsed;
+                    measuredAt=now;
+                }
+                markedImage=0;
+            }
             head=(head+1)%ids.length;pending--;
             if(t>lastPresent){lastPresent=t;times[written++ & 511]=t;}
         }
@@ -132,24 +160,32 @@ final class Presenter implements Choreographer.FrameCallback {
         }
         if(written>=512 || end-times[0]>=1_000_000_000L)fps=n;
     }
+    private void drawLatest(){
+        if(!dirty)return;
+        dirty=false;
+        texture.updateTexImage();
+        if(texture.getTimestamp()==lastImage)return;
+        submitted=true;
+        lastImage=texture.getTimestamp();
+        texture.getTransformMatrix(transform);
+        glUniformMatrix4fv(matrix,1,false,transform,0);
+        glDrawArrays(GL_TRIANGLE_STRIP,0,4);
+        if(pending>=16)collect(System.nanoTime());
+        long id=timing?nextId():-1;
+        if(!eglSwapBuffers(display,window))throw new IllegalStateException("display disconnected");
+        if(id>=0){
+            int slot=(head+pending++)%ids.length;
+            ids[slot]=id;imageTimes[slot]=lastImage;
+        }
+    }
     public void doFrame(long vsync){
         if(stopping||view.link.closed)return;
         try{
             collect(System.nanoTime());
             if(vsync+1_000_000L>=deadline){
-                if(dirty){
-                dirty=false;texture.updateTexImage();
-                if(texture.getTimestamp()!=lastImage){
-                    lastImage=texture.getTimestamp();
-                    texture.getTransformMatrix(transform);
-                    glUniformMatrix4fv(matrix,1,false,transform,0);
-                    glDrawArrays(GL_TRIANGLE_STRIP,0,4);
-                    long id=timing?nextId():-1;
-                    if(!eglSwapBuffers(display,window))throw new IllegalStateException("display disconnected");
-                    if(id>=0)ids[(head+pending++)%ids.length]=id;
-                }
-                }
-                releaseNext(vsync);
+                submitted=false;
+                drawLatest();
+                releaseNext();
                 long step=1_000_000_000L/view.target;
                 deadline=(Math.abs(deadline-vsync)>step/2?vsync:deadline)+step;
             }

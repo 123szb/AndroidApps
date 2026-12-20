@@ -64,6 +64,7 @@ final class Desk extends View {
         if(e.isFromSource(InputDevice.SOURCE_MOUSE))return mouse(e,false);
         int a=e.getActionMasked();float x=e.getX(),y=e.getY();
         if(a==MotionEvent.ACTION_DOWN){
+            requestUnbufferedDispatch(e);
             startX=lastX=x;startY=lastY=y;drag=right=multi=sliding=false;
             carryX=carryY=span=0;
             if(!pad&&dest.contains(x,y))postDelayed(longPress,550);
@@ -82,7 +83,9 @@ final class Desk extends View {
             span=d;cx=u;cy=v;
         } else if(!multi&&!right){
             float distance=(float)Math.hypot(x-startX,y-startY);
-            if(distance>ViewConfiguration.get(owner).getScaledTouchSlop()){
+            // A held button already identifies a drag. Do not wait for tap slop.
+            int slop=pad && (owner.controls.mouseDown||!tapEnabled)?0:ViewConfiguration.get(owner).getScaledTouchSlop();
+            if(distance>slop){
                 sliding=true;removeCallbacks(longPress);
             }
             if(sliding && pad)relative(x,y);

@@ -47,6 +47,8 @@ public class Main extends Activity {
     }
     void home(String message){
         WindowManager.LayoutParams attrs=getWindow().getAttributes();
+        if(android.os.Build.VERSION.SDK_INT>=30)getWindow().setPreferMinimalPostProcessing(false);
+        if(android.os.Build.VERSION.SDK_INT>=36)attrs.setFrameRatePowerSavingsBalanced(true);
         attrs.preferredDisplayModeId=0; attrs.preferredRefreshRate=0;getWindow().setAttributes(attrs);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().getDecorView().setSystemUiVisibility(0);
@@ -114,6 +116,8 @@ public class Main extends Activity {
                 && Math.abs(mode.getRefreshRate()-n)<Math.abs(preferred.getRefreshRate()-n))preferred=mode;
         }
         WindowManager.LayoutParams a=getWindow().getAttributes();
+        if(android.os.Build.VERSION.SDK_INT>=30)getWindow().setPreferMinimalPostProcessing(true);
+        if(android.os.Build.VERSION.SDK_INT>=36)a.setFrameRatePowerSavingsBalanced(n<=60);
         a.preferredDisplayModeId=preferred.getModeId();a.preferredRefreshRate=preferred.getRefreshRate();
         getWindow().setAttributes(a);
         video.setTarget(n);

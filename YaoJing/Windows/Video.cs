@@ -7,8 +7,12 @@ using System.Windows.Forms;
 class Video {
     volatile int requested=12000+99;
     volatile bool report;
+    int echo;
 
     public void Configure(int rate,int percent) {
+        // An optional timing marker replaces a single profile ACK. Older
+        // clients never request it and see exactly the original frame format.
+        if(rate==-62){Interlocked.Exchange(ref echo,percent);return;}
         if((rate==60 || rate==120 || rate==144) && (percent==100 || percent==75 || percent==50)) {
             requested=rate*100+percent-1;
             report=true;
@@ -30,46 +34,46 @@ class Video {
         }
     }
     bool Encode(BinaryWriter output,Semaphore ahead,int profile,int fps,int percent,int w,int h,int rate){
-        // Sampling and encoder cadence are independent. Downscale before encoding,
-        // preserving the full desktop and its aspect ratio.
-        string filter="fps="+fps;
+        // Poll DDA without a blocking idle-frame timeout on FFmpeg 7.1.
+        // Choose one fresh sample per interval before scaling and encoding.
+        // Never encode a burst of stale duplicates to fill a past time gap.
+        string filter="select='isnan(prev_selected_t)+gt(floor(t*"+fps+"),floor(prev_selected_t*"+fps+"))',setpts=N/("+fps+"*TB)";
         if(percent!=100)filter+=",hwdownload,format=bgra,scale="+w+":"+h+":flags=fast_bilinear,format=nv12";
         var start=new ProcessStartInfo(Tool,
-            "-nostdin -hide_banner -loglevel error -f lavfi -i ddagrab=framerate="+(fps==60?180:480)+":draw_mouse=1 "+
-            "-vf "+filter+" -c:v h264_nvenc -preset p1 -tune ull -zerolatency 1 -rc cbr -b:v "+rate+"M"+
-            " -g "+(fps*2)+" -bf 0 -bsf:v h264_metadata=aud=insert -flush_packets 1 -f h264 pipe:1");
+            "-nostdin -hide_banner -loglevel error -filter_complex_threads 1 -filter_complex ddagrab=framerate=1440:draw_mouse=1,"+
+            filter+" -r "+fps+" -fps_mode cfr -c:v h264_nvenc -preset p1 -tune ull -delay 0 -rc-lookahead 0 -zerolatency 1 -rc cbr -b:v "+rate+"M"+
+            " -g "+(fps*2)+" -bf 0 -bsf:v h264_metadata=aud=insert -stats_mux_pre pipe:2 -stats_mux_pre_fmt YJ{size} -flush_packets 1 -f h264 pipe:1");
         bool announced=false;
-        start.UseShellExecute=false;start.CreateNoWindow=true;start.RedirectStandardOutput=true;
+        start.UseShellExecute=false;start.CreateNoWindow=true;start.RedirectStandardOutput=true;start.RedirectStandardError=true;
         using(var process=Process.Start(start)) {
             try {
                 var source=process.StandardOutput.BaseStream;
-                byte[] frame=new byte[8*1024*1024];
-                int used=0,scan=5;
+                // The muxer reports each complete access unit length before writing
+                // it. Read exactly that payload without waiting for the next AUD.
+                byte[] packet=new byte[256*1024];
                 while(true) {
-                    int n=source.Read(frame,used,Math.Min(65536,frame.Length-used));
-                    if(n==0) return false;
+                    string info=process.StandardError.ReadLine();
+                    if(info==null)return false;
+                    if(!info.StartsWith("YJ",StringComparison.Ordinal))continue;
+                    int len;
+                    if(!Int32.TryParse(info.Substring(2),out len)||len<5||len>4194304)return false;
                     if(profile!=requested)return true;
+                    if(len+4>packet.Length)packet=new byte[len+4];
+                    for(int pos=4;pos<len+4;){
+                        int n=source.Read(packet,pos,len+4-pos);
+                        if(n==0)return false;
+                        pos+=n;
+                    }
+                    if(!ahead.WaitOne(5000))return false;
                     if(!announced && report) {
                         output.Write(-61);output.Write(fps);output.Write(percent);output.Write(w);output.Write(h);output.Write(rate);
                         announced=true;
                     }
-                    used+=n;
-                    // AUD starts each access unit. Keep partial delimiters across pipe reads.
-                    for(;scan<used;scan++) {
-                        if(frame[scan]!=9 || frame[scan-1]!=1 || frame[scan-2]!=0 ||
-                           frame[scan-3]!=0 || frame[scan-4]!=0) continue;
-                        int len=scan-4;
-                        if(!ahead.WaitOne(5000))return false;
-                        // Write the length and payload together, avoiding a tiny TLS record for each frame.
-                        byte[] packet=new byte[len+4];
-                        packet[0]=(byte)len;packet[1]=(byte)(len>>8);
-                        packet[2]=(byte)(len>>16);packet[3]=(byte)(len>>24);
-                        Buffer.BlockCopy(frame,0,packet,4,len);
-                        output.Write(packet);
-                        used-=len;
-                        Buffer.BlockCopy(frame,len,frame,0,used);
-                        scan=4;
-                    }
+                    int stamp=Interlocked.Exchange(ref echo,0);
+                    if(stamp!=0){output.Write(-62);output.Write(stamp);}
+                    packet[0]=(byte)len;packet[1]=(byte)(len>>8);
+                    packet[2]=(byte)(len>>16);packet[3]=(byte)(len>>24);
+                    output.Write(packet,0,len+4);
                 }
             } finally { if(!process.HasExited) process.Kill(); }
         }

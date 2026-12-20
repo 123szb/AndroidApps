@@ -54,7 +54,7 @@ final class StreamView extends SurfaceView implements SurfaceHolder.Callback {
         target=n;
         if(android.os.Build.VERSION.SDK_INT>=35)setRequestedFrameRate(n);
         if(getHolder().getSurface().isValid() && android.os.Build.VERSION.SDK_INT>=31)
-            getHolder().getSurface().setFrameRate(n,Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,Surface.CHANGE_FRAME_RATE_ALWAYS);
+            getHolder().getSurface().setFrameRate(n,Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,Surface.CHANGE_FRAME_RATE_ALWAYS);
     }
     void decode(DataInputStream in) throws Exception {
         if(!ready.await(5,TimeUnit.SECONDS)||link.closed)throw new IOException();
@@ -82,9 +82,12 @@ final class StreamView extends SurfaceView implements SurfaceHolder.Callback {
             },"desktop-render");
             output.start();
             byte[] data=new byte[524288];
+            long nextMarker=System.nanoTime()+400_000_000L;
+            int stamp=0;
             try{
                 while(!link.closed){
                     int n=Integer.reverseBytes(in.readInt());
+                    if(n==-62){stamp=Integer.reverseBytes(in.readInt());continue;}
                     if(n==-61){
                         int rate=Integer.reverseBytes(in.readInt()),percent=Integer.reverseBytes(in.readInt());
                         int w=Integer.reverseBytes(in.readInt()),h=Integer.reverseBytes(in.readInt());
@@ -101,8 +104,15 @@ final class StreamView extends SurfaceView implements SurfaceHolder.Callback {
                     int i=codec.dequeueInputBuffer(2000000);
                     if(i<0)throw new IOException("Decoder timeout");
                     ByteBuffer buf=codec.getInputBuffer(i);buf.clear();buf.put(data,0,n);
-                    codec.queueInputBuffer(i,0,n,System.nanoTime()/1000,0);
-                    link.send(0,target,quality);
+                    long pts=System.nanoTime()/1000;
+                    if(stamp!=0){presenter.mark(pts*1000,stamp);stamp=0;}
+                    codec.queueInputBuffer(i,0,n,pts,0);
+                    long now=System.nanoTime();
+                    if(now>=nextMarker){
+                        // This is still one ACK per frame. Older hosts ignore invalid profiles.
+                        link.send(0,-62,(int)(now/1_000_000L));
+                        nextMarker=now+500_000_000L;
+                    }else link.send(0,target,quality);
                 }
             }finally{link.close();output.join(500);}
         }finally{presenter.close();codec.release();}

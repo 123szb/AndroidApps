@@ -79,14 +79,16 @@ final class LinkStats extends FrameLayout implements Runnable {
         if(owner.link!=session||session.closed||owner.desk==null)return;
         if(owner.video!=null)owner.video.measure();
         if(!visible){postDelayed(this,1100);return;}
+        int trip=owner.video==null?0:owner.video.presenter.roundTripMs();
         int micros=-1;
         // fromSocket duplicates only this connection's fd; do not close the stream.
-        try(ParcelFileDescriptor copy=ParcelFileDescriptor.fromSocket(session.socket)){
+        if(trip<=0)try(ParcelFileDescriptor copy=ParcelFileDescriptor.fromSocket(session.socket)){
             if(copy!=null)micros=rttMicros(copy.getFd());
         }catch(IOException|RuntimeException ignored){}
         int fps=owner.video==null?-1:owner.video.presenter.fps;
         String gap=vertical?"\n":"  ";
-        latency.setText("网络延迟"+gap+(micros<=0?"—":Math.max(1,Math.round(micros/1000f))+" ms"));
+        latency.setText(trip>0?"往返上屏"+gap+trip+" ms":
+                "TCP 往返"+gap+(micros<=0?"—":Math.max(1,Math.round(micros/1000f))+" ms"));
         rate.setText("显示帧率"+gap+(fps<0?"—":fps+" FPS"));
         double usage=owner.video==null?-1:owner.video.perMinute;
         traffic.setText((vertical?"MB / 分钟\n":"")+(usage<0?"—":String.format(java.util.Locale.ROOT,"%.1f",usage))+(vertical?"":" MB/分"));

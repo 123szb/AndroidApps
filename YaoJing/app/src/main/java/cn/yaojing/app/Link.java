@@ -163,7 +163,20 @@ final class Link implements X509TrustManager {
                 }
                 if(!reverse)prefs.edit().putString("address",connected).putString("id",fingerprint).apply();
                 sender=new Thread(()->{
-                    try {while(!closed) out.write(events.take());}
+                    try {
+                        // No batching timer. Drain only what is already waiting, preserving
+                        // relative samples, button boundaries and the number of frame ACKs.
+                        byte[] batch=new byte[9*64];
+                        while(!closed){
+                            byte[] next=events.take();
+                            int used=0;
+                            do{
+                                System.arraycopy(next,0,batch,used,9);
+                                used+=9;
+                            }while(used<batch.length && (next=events.poll())!=null);
+                            out.write(batch,0,used);
+                        }
+                    }
                     catch(Exception ignored){close();}
                 },"remote-input");
                 sender.start();

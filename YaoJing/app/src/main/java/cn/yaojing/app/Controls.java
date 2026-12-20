@@ -138,7 +138,7 @@ final class Controls extends Kit {
         LinearLayout choices=stack(true);
         stats.post(new Runnable(){public void run(){
             if(page!=1||m.controls!=Controls.this||!stats.isAttachedToWindow())return;
-            String path=link.reverse?"移动 IPv6":link.address.contains(":")?"IPv6":"IPv4";
+            String path=link.reverse?"移动 IPv6":link.socket.getInetAddress() instanceof java.net.Inet6Address?"IPv6":"IPv4";
             stats.setText(path+"   ·   "+(m.video==null?"JPEG":"H.264   ·   "+m.video.width+" × "+m.video.height+
                 "   ·   屏幕 "+Math.round(getHz())+" Hz"));
             for(int i=0;i<choices.getChildCount();i++){
