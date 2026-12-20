@@ -84,9 +84,11 @@ final class StreamView extends SurfaceView implements SurfaceHolder.Callback {
             byte[] data=new byte[524288];
             long nextMarker=System.nanoTime()+400_000_000L;
             int stamp=0;
+            boolean requestMotion=true;
             try{
                 while(!link.closed){
                     int n=Integer.reverseBytes(in.readInt());
+                    if(n==-64){link.lastInput=System.nanoTime();continue;}
                     if(n==-63){link.readPrivacy(in);continue;}
                     if(n==-62){stamp=Integer.reverseBytes(in.readInt());continue;}
                     if(n==-61){
@@ -109,7 +111,11 @@ final class StreamView extends SurfaceView implements SurfaceHolder.Callback {
                     if(stamp!=0){presenter.mark(pts*1000,stamp);stamp=0;}
                     codec.queueInputBuffer(i,0,n,pts,0);
                     long now=System.nanoTime();
-                    if(now>=nextMarker){
+                    if(requestMotion){
+                        // Replaces one video ACK. Older hosts ignore the unknown profile.
+                        link.send(0,-64,1);
+                        requestMotion=false;
+                    }else if(now>=nextMarker){
                         // This is still one ACK per frame. Older hosts ignore invalid profiles.
                         link.send(0,-62,(int)(now/1_000_000L));
                         nextMarker=now+500_000_000L;
