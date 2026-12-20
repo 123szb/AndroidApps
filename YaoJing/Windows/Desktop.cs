@@ -27,6 +27,10 @@ class Desktop {
         var up=down; up.flags=6;
         SendInput(2,new[]{down,up},40);
     }
+    // There is one Windows input state. Releasing or disconnecting one client
+    // must not release a modifier or mouse button still held by the other.
+    static readonly object inputGate=new object();
+    static readonly int[] heldKeys=new int[256],heldButtons=new int[33];
     readonly HashSet<byte> keys=new HashSet<byte>();
     readonly HashSet<int> buttons=new HashSet<int>();
     static void Key(byte k,bool down) {
@@ -43,14 +47,14 @@ class Desktop {
             case 2: mouse_event(1,x,y,0,UIntPtr.Zero); break;
             case 3:
                 if(x!=2 && x!=8 && x!=32) break;
-                if(y!=0){buttons.Add(x); Mouse(x);}
-                else if(buttons.Remove(x)) Mouse(x*2);
+                if(y!=0){if(buttons.Add(x) && ++heldButtons[x]==1)Mouse(x);}
+                else if(buttons.Remove(x) && --heldButtons[x]==0)Mouse(x*2);
                 break;
             case 4: Mouse(2048,y); break;
             case 5:
                 if(x<8||x>254) break;
-                if(y!=0){ keys.Add((byte)x); Key((byte)x,true); }
-                else if(keys.Remove((byte)x)) Key((byte)x,false);
+                if(y!=0){if(keys.Add((byte)x))heldKeys[x]++; Key((byte)x,true);}
+                else if(keys.Remove((byte)x) && --heldKeys[x]==0)Key((byte)x,false);
                 break;
             case 6: Release(); break;
             case 7: TypeUnit(x); break;
@@ -58,8 +62,8 @@ class Desktop {
         }
     }
     void Release() {
-        foreach(byte k in keys) Key(k,false);
-        foreach(int b in buttons) Mouse(b*2);
+        foreach(byte k in keys)if(--heldKeys[k]==0)Key(k,false);
+        foreach(int b in buttons)if(--heldButtons[b]==0)Mouse(b*2);
         keys.Clear(); buttons.Clear();
     }
     static void Frames(Stream stream,AutoResetEvent next) {
@@ -100,10 +104,11 @@ class Desktop {
         try {
             while(true) {
                 int op=r.ReadByte(), x=r.ReadInt32(), y=r.ReadInt32();
-                if(op==0) {if(video){encoder.Configure(x,y);ahead.Release();}else next.Set();} else input.Input(op,x,y);
+                if(op==0) {if(video){encoder.Configure(x,y);ahead.Release();}else next.Set();} else lock(inputGate)input.Input(op,x,y);
             }
         } finally {
-            input.Release(); c.Close(); next.Set();
+            lock(inputGate)input.Release();
+            c.Close(); next.Set();
             try { ahead.Release(); } catch(SemaphoreFullException){}
             if(worker.Join(800)) {next.Dispose();ahead.Dispose();}
         }

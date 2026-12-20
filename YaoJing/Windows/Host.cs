@@ -14,7 +14,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using System.Linq;
 
-[assembly:System.Reflection.AssemblyVersion("0.4.2.0")]
+[assembly:System.Reflection.AssemblyVersion("0.4.3.0")]
 class Host : Form {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"YaoJing");
@@ -28,7 +28,12 @@ class Host : Form {
     readonly object gate = new object();
     readonly Semaphore slots = new Semaphore(5,5);
     readonly TcpListener listener = new TcpListener(IPAddress.IPv6Any, 39861);
-    TcpClient current;
+    // The first slot retains the original phone credential and reverse address.
+    static readonly string[] Devices={Device,Path.Combine(Dir,"tablet")};
+    static readonly string[] Labels={"手机","平板"};
+    readonly TcpClient[] current=new TcpClient[Devices.Length];
+    readonly Button pairButton=new Button();
+    readonly TextBox mobile=new TextBox();
     volatile bool paused;
     string pin;
     int tries;
@@ -54,7 +59,7 @@ class Host : Form {
     void ShowHost() { Show(); WindowState=FormWindowState.Normal; Activate(); }
     void Pair() {
         lock(gate) {
-            if(paused || File.Exists(Device)) return;
+            if(paused || Devices.All(File.Exists) || current.Any(c=>c!=null)) return;
             byte[] bytes=new byte[4];
             using(var rng=RandomNumberGenerator.Create()) rng.GetBytes(bytes);
             pin=(BitConverter.ToUInt32(bytes,0)%100000000).ToString("D8");
@@ -64,41 +69,65 @@ class Host : Form {
     }
     void RefreshState() {
         lock(gate) {
-            bool connected=current!=null;
-            state.Text=paused?"已暂停连接":connected?"●  手机正在控制主屏幕":File.Exists(Device)?"已绑定一台手机 · 等待连接":"未绑定 · 配对码 5 分钟内有效";
+            bool connected=current.Any(c=>c!=null);
+            bool full=Devices.All(File.Exists);
+            pairButton.Enabled=!paused && !full && !connected;
+            pairButton.Text=full?"设备已满":Devices.Any(File.Exists)?"添加设备":"生成配对码";
+            if(DateTime.UtcNow>until || tries<=0 || !pairButton.Enabled)pin=null;
+            if(pin==null)code.Clear();
+            string names=String.Join("、",Labels.Where((name,i)=>current[i]!=null));
+            string paired=String.Join("、",Labels.Where((name,i)=>File.Exists(Devices[i])));
+            state.Text=paused?"已暂停连接":connected?names+"正在控制电脑":
+                pin!=null?"正在添加"+Labels[File.Exists(Device)?1:0]+" · 配对码 5 分钟有效":
+                paired.Length==0?"未绑定 · 请生成配对码":paired+"已绑定 · 等待连接";
             tray.Text="遥境 · "+state.Text;
             tray.Icon=connected?SystemIcons.Warning:SystemIcons.Application;
-            if(pin==null && !paused && !File.Exists(Device)) state.Text="未绑定 · 请生成配对码";
-            if (DateTime.UtcNow>until || tries<=0 || paused || File.Exists(Device)) { pin=null; code.Clear(); }
         }
     }
-    void Disconnect(bool revoke) {
+    void Disconnect() {
         lock(gate) {
-            if(current!=null) current.Close();
             pin=null;
-            if(revoke) {File.Delete(Device);File.Delete(Target);destination=null;}
+            foreach(var c in current)if(c!=null)c.Close();
+        }
+        RefreshState();
+    }
+    void Revoke(int i){
+        if(MessageBox.Show("仅解除"+Labels[i]+"的授权并断开其连接。","解除绑定",
+                MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
+        lock(gate){
+            pin=null;
+            File.Delete(Devices[i]);
+            if(current[i]!=null)current[i].Close();
+            if(i==0){destination=null;File.Delete(Target);mobile.Clear();}
         }
         RefreshState();
     }
     Host() {
         cert=Identity();
-        Text="遥境   /   Windows  0.4.2";
+        Text="遥境   /   Windows  0.4.3";
         Font=new Font("Microsoft YaHei UI",10);
         BackColor=Color.White; ForeColor=Color.FromArgb(16,58,73);
         ClientSize=new Size(510,518); FormBorderStyle=FormBorderStyle.FixedSingle;
         MaximizeBox=false; StartPosition=FormStartPosition.CenterScreen;
         Add(state,"",20,460,38).Font=new Font(Font.FontFamily,14,FontStyle.Bold);
-        Add(new Label(),"电脑地址   ·   同一网络优先填写 IPv4",66,462,24);
+        Add(new Label(),"电脑地址   ·   同一网络优先填写 IPv6",66,462,24);
         addresses.TabStop=false; addresses.Multiline=true; addresses.ReadOnly=true; addresses.ScrollBars=ScrollBars.Vertical;
         Add(addresses,"",94,460,82);
-        Add(new Label(),"首次配对   ·   仅在自己的手机上输入完整代码",191,460,25);
+        Add(new Label(),"首次配对   ·   仅在自己的手机或平板上输入完整代码",191,460,25);
         code.TabStop=false; code.ReadOnly=true; code.Font=new Font("Consolas",12);
         Add(code,"",220,460,32);
-        Add(new Button(),"生成配对码",267,145,38).Click+=delegate { Pair(); };
+        Add(pairButton,"生成配对码",267,145,38).Click+=delegate { Pair(); RefreshState(); };
         var pause=Add(new Button(),"暂停连接",267,145,38,181);
-        pause.Click+=delegate { paused=!paused; pause.Text=paused?"恢复连接":"暂停连接"; Disconnect(false); };
-        Add(new Button(),"解除绑定",267,145,38,339).Click+=delegate {
-            if(MessageBox.Show("将断开当前连接并清除手机授权。","解除绑定",MessageBoxButtons.OKCancel)==DialogResult.OK) Disconnect(true);
+        pause.Click+=delegate { paused=!paused; pause.Text=paused?"恢复连接":"暂停连接"; Disconnect(); };
+        var revoke=Add(new Button(),"解除绑定",267,145,38,339);
+        var menu=new ContextMenuStrip();
+        revoke.Click+=delegate{
+            menu.Items.Clear();
+            for(int i=0;i<Devices.Length;i++){
+                int index=i;
+                menu.Items.Add("解除"+Labels[i]+"绑定",null,delegate{Revoke(index);}).Enabled=File.Exists(Devices[i]);
+            }
+            menu.Show(revoke,0,revoke.Height);
         };
         var auto=Add(new CheckBox(),"登录 Windows 后自动启动并最小化到托盘",322,460,32);
         using(var run=Registry.CurrentUser.CreateSubKey(RunKey)) auto.Checked=run.GetValue("YaoJing")!=null;
@@ -112,7 +141,7 @@ class Host : Form {
         Add(new Label(),"关闭窗口后仍在托盘运行。右键托盘图标可退出。\n请保持电脑唤醒并解锁，勿向他人展示配对码。",368,464,58);
         Add(new Label(),"反向 IPv6 · 手机移动网络地址（清空并保存可关闭）",424,465,25);
         destination=File.Exists(Target)?File.ReadAllText(Target):null;
-        var mobile=Add(new TextBox(),destination??"",457,367,34);
+        Add(mobile,destination??"",457,367,34);
         Add(new Button(),"保存",451,84,40,401).Click+=delegate {
             string s=mobile.Text.Trim();
             IPAddress ip;
@@ -123,12 +152,12 @@ class Host : Form {
         };
         tray.ContextMenu=new ContextMenu();
         tray.ContextMenu.MenuItems.Add("打开遥境",delegate { ShowHost(); });
-        tray.ContextMenu.MenuItems.Add("断开并暂停",delegate { if(!paused){ paused=true; pause.Text="恢复连接"; Disconnect(false); } });
+        tray.ContextMenu.MenuItems.Add("断开并暂停",delegate { if(!paused){ paused=true; pause.Text="恢复连接"; Disconnect(); } });
         tray.ContextMenu.MenuItems.Add("退出",delegate { Application.Exit(); });
         tray.DoubleClick+=delegate { ShowHost(); };
         FormClosing+=delegate(object s,FormClosingEventArgs e) {
             if(e.CloseReason==CloseReason.UserClosing){ e.Cancel=true; lock(gate) pin=null; code.Clear(); Hide(); }
-            else { paused=true; Disconnect(false); tray.Dispose(); }
+            else { paused=true; Disconnect(); tray.Dispose(); }
         };
         var timer=new System.Windows.Forms.Timer { Interval=1000 };
         timer.Tick+=delegate { RefreshState(); };
@@ -166,15 +195,19 @@ class Host : Form {
                 while(true){
                     try{
                         byte[] q=udp.Receive(ref peer);
-                        if(paused || q.Length!=48 || !File.Exists(Device))continue;
-                        using(var mac=new HMACSHA256(Encoding.ASCII.GetBytes(File.ReadAllText(Device)))){
-                            byte[] expected=mac.ComputeHash(q,0,16);
-                            int diff=0;
-                            for(int i=0;i<32;i++)diff|=expected[i]^q[16+i];
-                            if(diff!=0)continue;
-                            byte[] data=q.Take(16).Concat(Candidates()).ToArray();
-                            byte[] reply=data.Concat(mac.ComputeHash(data)).ToArray();
-                            udp.Send(reply,reply.Length,peer);
+                        if(paused || q.Length!=48)continue;
+                        foreach(string path in Devices){
+                            if(!File.Exists(path))continue;
+                            using(var mac=new HMACSHA256(Encoding.ASCII.GetBytes(File.ReadAllText(path)))){
+                                byte[] expected=mac.ComputeHash(q,0,16);
+                                int diff=0;
+                                for(int i=0;i<32;i++)diff|=expected[i]^q[16+i];
+                                if(diff!=0)continue;
+                                byte[] data=q.Take(16).Concat(Candidates()).ToArray();
+                                byte[] reply=data.Concat(mac.ComputeHash(data)).ToArray();
+                                udp.Send(reply,reply.Length,peer);
+                                break;
+                            }
                         }
                     }catch(Exception){Thread.Sleep(100);}
                 }
@@ -186,7 +219,7 @@ class Host : Form {
             Thread.Sleep(5000);
             string target=destination;
             if(paused || target==null || !File.Exists(Device))continue;
-            lock(gate) if(current!=null)continue;
+            lock(gate) if(current[0]!=null)continue;
             try{
                 using(var c=new TcpClient(AddressFamily.InterNetworkV6)){
                     if(c.ConnectAsync(IPAddress.Parse(target),39862).Wait(3000) && target==destination)
@@ -213,15 +246,20 @@ class Host : Form {
             byte[] secret=r.ReadBytes(32);
             if(secret.Length!=32) return;
             string digest=Hash(secret);
+            int slot;
             lock(gate) {
-                if(paused || current!=null) { tls.WriteByte(2); return; }
-                if(File.Exists(Device)) {
-                    if(File.ReadAllText(Device)!=digest) { tls.WriteByte(0); return; }
-                } else {
-                    if(pin==null || DateTime.UtcNow>until || tries--<=0 || attempt!=pin) { tls.WriteByte(0); return; }
-                    File.WriteAllText(Device,digest); pin=null;
+                if(paused){tls.WriteByte(2);return;}
+                slot=Array.FindIndex(Devices,path=>File.Exists(path) && File.ReadAllText(path)==digest);
+                if(slot<0){
+                    slot=Array.FindIndex(Devices,path=>!File.Exists(path));
+                    if(reverse || slot<0 || attempt=="AUTO----" || pin==null ||
+                        DateTime.UtcNow>until || tries--<=0 || attempt!=pin){tls.WriteByte(0);return;}
+                    File.WriteAllText(Devices[slot],digest);
                 }
-                current=c;
+                if(reverse && slot!=0){tls.WriteByte(0);return;}
+                if(current[slot]!=null){tls.WriteByte(2);return;}
+                pin=null;
+                current[slot]=c;
             }
             try {
                 tls.WriteByte(1);
@@ -230,9 +268,9 @@ class Host : Form {
                     var writer=new BinaryWriter(tls);
                     writer.Write(-61); writer.Write(data.Length); writer.Write(data); writer.Flush();
                 }
-                BeginInvoke((Action)delegate { Hide(); RefreshState(); tray.ShowBalloonTip(2500,"遥境","已授权的手机正在控制电脑",ToolTipIcon.Info); });
+                BeginInvoke((Action)delegate { Hide(); RefreshState(); tray.ShowBalloonTip(2500,"遥境","已授权的"+Labels[slot]+"正在控制电脑",ToolTipIcon.Info); });
                 Desktop.Run(c,tls,r,version==2 && File.Exists(Video.Tool),reverse);
-            } finally { lock(gate) current=null; }
+            } finally { lock(gate) current[slot]=null; }
         }
     }
     [STAThread] static void Main(string[] args) {
@@ -243,7 +281,7 @@ class Host : Form {
                 Desktop.SetProcessDPIAware();
                 Application.EnableVisualStyles();
                 var host=new Host();
-                if(!args.Contains("--tray")) {host.Show(); host.Pair();}
+                if(!args.Contains("--tray")) {host.Show(); if(!Devices.Any(File.Exists))host.Pair();}
                 else {var handle=host.Handle;}
                 ThreadPool.RegisterWaitForSingleObject(open,delegate {host.BeginInvoke((Action)host.ShowHost);},null,-1,false); Application.Run();
             } catch(Exception e){ MessageBox.Show(e.Message,"遥境启动失败"); }

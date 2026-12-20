@@ -69,9 +69,15 @@ final class Presenter implements Choreographer.FrameCallback {
         }
         decoded.add(index);
     }
-    private synchronized void releaseNext(){
+    private long previousTick;
+    private synchronized void releaseNext(long vsync){
+        long interval=vsync-previousTick;
+        previousTick=vsync;
         if(decoded.isEmpty())return;
-        int max=responsive?1:(view.target==60?3:5);
+        // Absorb short delivery bursts only when the display is actually
+        // keeping up. Never drain an idle buffer through a new drag.
+        boolean fast=view.target>=120 && interval>0 && interval<11_000_000L;
+        int max=responsive?(fast&&!interactive()?3:1):(view.target==60?3:5);
         while(decoded.size()>max)codec.releaseOutputBuffer(decoded.remove(),false);
         codec.releaseOutputBuffer(decoded.remove(),true);
     }
@@ -185,7 +191,7 @@ final class Presenter implements Choreographer.FrameCallback {
             if(vsync+1_000_000L>=deadline){
                 submitted=false;
                 drawLatest();
-                releaseNext();
+                releaseNext(vsync);
                 long step=1_000_000_000L/view.target;
                 deadline=(Math.abs(deadline-vsync)>step/2?vsync:deadline)+step;
             }
