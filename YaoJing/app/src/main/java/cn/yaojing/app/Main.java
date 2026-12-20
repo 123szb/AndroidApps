@@ -146,17 +146,12 @@ public class Main extends Activity {
             if(landing.code!=null&&old.code!=null)landing.code.setText(old.code.getText());
         }
     }
-    void toggle(){
-        if(desk.hasPointerCapture()) desk.releasePointerCapture();
-        else {active=true;desk.requestFocus();desk.requestPointerCapture();}
-        link.send(6,0,0);
-    }
-
     @Override public boolean dispatchKeyEvent(KeyEvent e){
         if(desk!=null && e.getKeyCode()==KeyEvent.KEYCODE_SPACE && e.isCtrlPressed() && e.isShiftPressed()){
             if(e.getAction()==0 && e.getRepeatCount()==0) {
-                if(active){active=false;desk.releasePointerCapture();link.send(6,0,0);}
-                else toggle();
+                controls.release();
+                active=!active;
+                desk.updatePointer();
                 Toast.makeText(this,active?"控制电脑":"外接键鼠已释放",Toast.LENGTH_SHORT).show();
             }
             return true;
@@ -176,7 +171,10 @@ public class Main extends Activity {
     }
     @Override public void onWindowFocusChanged(boolean focus){
         super.onWindowFocusChanged(focus);
-        if(!focus && controls!=null)controls.release();
+        if(controls!=null){
+            if(!focus)controls.release();
+            desk.updatePointer();
+        }
     }
     @Override public void onBackPressed(){if(!hidePanel()){if(link!=null)finishLink("已断开");else super.onBackPressed();}}
     @Override protected void onStop(){if(link!=null)finishLink("已断开");super.onStop();}

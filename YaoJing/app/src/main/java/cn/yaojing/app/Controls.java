@@ -13,7 +13,6 @@ final class Controls extends Kit {
     final FrameLayout drawer;
     boolean mouseDown,showButtons;
     int page=-1;
-    TextView capture;
     Controls(Main m,FrameLayout parent){
         super(m);root=parent;desk=m.desk;link=m.link;
         showButtons=m.prefs.getBoolean("buttons",true);
@@ -36,6 +35,9 @@ final class Controls extends Kit {
         edge.setOnClickListener(v->show(0));
         panel=new FrameLayout(m);panel.setVisibility(View.GONE);
         panel.setOnClickListener(v->hide());root.addView(panel,-1,-1);
+        // Keep Android's pointer on local controls layered over the video.
+        for(View v:new View[]{panel,edge,clicks,wheel})
+            v.setPointerIcon(PointerIcon.getSystemIcon(m,PointerIcon.TYPE_ARROW));
         rail=stack(false);rail.setBackground(box(0xf211192a,18));rail.setPadding(d(4),d(4),d(4),d(4));
         drawer=new FrameLayout(m);drawer.setClickable(true);drawer.setBackground(box(0xfa161f31,20));
         FrameLayout.LayoutParams rp=place(66,-2,Gravity.END|Gravity.CENTER_VERTICAL);rp.rightMargin=d(9);
@@ -65,17 +67,14 @@ final class Controls extends Kit {
         if(page>=2)hide();
     }
     void updateMouse(){
-        int vis=showButtons&&desk.pad&&page<0&&!desk.hasPointerCapture()?View.VISIBLE:View.GONE;
+        int vis=showButtons&&desk.pad&&page<0?View.VISIBLE:View.GONE;
         clicks.setVisibility(vis);wheel.setVisibility(vis);
+        desk.updatePointer();
     }
     void release(){
         mouseDown=false;
         for(int i=0;i<clicks.getChildCount();i++)clicks.getChildAt(i).setPressed(false);
         desk.cancelGesture();link.send(6,0,0);
-    }
-    void captureChanged(boolean yes){
-        if(capture!=null)capture.setText(yes?"释放鼠标":"捕获鼠标");
-        updateMouse();
     }
     View mouseButton(int flag){
         FrameLayout b=new FrameLayout(m);
@@ -152,8 +151,6 @@ final class Controls extends Kit {
         LinearLayout tools=stack(true);row(body,tools,44,8);
         share(tools,key(m.rotationTitle(),BLUE,()->{hide();m.rotateScreen();}),44,2);
         share(tools,key("适应",TILE,()->{desk.reset();hide();}),44,2);
-        capture=key(desk.hasPointerCapture()?"释放鼠标":"捕获鼠标",TILE,()->{hide();m.toggle();});
-        share(tools,capture,44,2);
         TextView privacy=key("",TILE,()->link.setPrivacy(link.privacy!=1));
         row(body,privacy,42,8);
         privacy.post(new Runnable(){
@@ -212,10 +209,10 @@ final class Controls extends Kit {
             check(body,"轻点触控板执行左击",desk.tapEnabled,"tap",v->{
                 desk.tapEnabled=v;tip.setText(v?"滑动移鼠标，轻点左击，连点两次双击":"滑动只移动鼠标，使用悬浮键点击");
             });
-            TextView speed=text("鼠标灵敏度    "+desk.speed,13,WHITE);row(body,speed,28,4);
+            TextView speed=text("触控板灵敏度    "+desk.speed,13,WHITE);row(body,speed,28,4);
             SeekBar bar=new SeekBar(m);bar.setMax(100);bar.setProgress(desk.speed);
             bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-                public void onProgressChanged(SeekBar b,int n,boolean user){desk.speed=n;speed.setText("鼠标灵敏度    "+n);}
+                public void onProgressChanged(SeekBar b,int n,boolean user){desk.speed=n;speed.setText("触控板灵敏度    "+n);}
                 public void onStartTrackingTouch(SeekBar b){}
                 public void onStopTrackingTouch(SeekBar b){m.prefs.edit().putInt("speed",desk.speed).apply();}
             });row(body,bar,38,0);

@@ -61,7 +61,7 @@ final class Desk extends View {
     }
     void click(int k){link.send(3,k,1);link.send(3,k,0);}
     @Override public boolean onTouchEvent(MotionEvent e){
-        if(e.isFromSource(InputDevice.SOURCE_MOUSE))return mouse(e,false);
+        if(e.isFromSource(InputDevice.SOURCE_MOUSE))return mouse(e);
         int a=e.getActionMasked();float x=e.getX(),y=e.getY();
         if(a==MotionEvent.ACTION_DOWN){
             requestUnbufferedDispatch(e);
@@ -106,29 +106,44 @@ final class Desk extends View {
         }
         return true;
     }
-    @Override public void onPointerCaptureChange(boolean captured){
-        super.onPointerCaptureChange(captured);
-        if(owner.desk==this && owner.controls!=null)owner.controls.captureChanged(captured);
-        held=0;link.send(6,0,0);
+    boolean controlsDesktop(){
+        return owner.desk==this && owner.active && owner.hasWindowFocus()
+            && owner.controls!=null && owner.controls.page<0 && !link.closed;
     }
-    @Override public boolean onCapturedPointerEvent(MotionEvent e){return mouse(e,true);}
+    void updatePointer(){
+        setPointerIcon(controlsDesktop()?PointerIcon.getSystemIcon(owner,PointerIcon.TYPE_NULL):null);
+    }
+    @Override public PointerIcon onResolvePointerIcon(MotionEvent e,int index){
+        if(!controlsDesktop() || !e.isFromSource(InputDevice.SOURCE_MOUSE)
+                || !dest.contains(e.getX(index),e.getY(index)))return null;
+        return PointerIcon.getSystemIcon(owner,PointerIcon.TYPE_NULL);
+    }
+    @Override public boolean onHoverEvent(MotionEvent e){
+        if(e.isFromSource(InputDevice.SOURCE_MOUSE))return mouse(e);
+        return super.onHoverEvent(e);
+    }
     @Override public boolean onGenericMotionEvent(MotionEvent e){
-        if(e.isFromSource(InputDevice.SOURCE_MOUSE))return mouse(e,false);
+        if(e.isFromSource(InputDevice.SOURCE_MOUSE))return mouse(e);
         return super.onGenericMotionEvent(e);
     }
-    boolean mouse(MotionEvent e,boolean relative){
-        if(!owner.active)return false;
+    // The host floors normalized coordinates to [0,size-1]. Include both edge pixels.
+    static int axis(float p,float origin,float size){
+        return (int)Math.ceil(Math.max(0,Math.min(1,(p-origin)/Math.max(1,size-1)))*65535d);
+    }
+    boolean mouse(MotionEvent e){
+        if(!controlsDesktop())return false;
         int a=e.getActionMasked();
-        if(relative && a==MotionEvent.ACTION_MOVE){
-            for(int i=0;i<e.getHistorySize();i++)link.send(2,Math.round(e.getHistoricalX(i)),Math.round(e.getHistoricalY(i)));
-            link.send(2,Math.round(e.getX()),Math.round(e.getY()));
-        } else if(!relative && dest.contains(e.getX(),e.getY())) move(e.getX(),e.getY());
-        else if(!relative && held==0)return true;
+        if(a==MotionEvent.ACTION_HOVER_EXIT)return true;
+        if(a==MotionEvent.ACTION_CANCEL){held=0;link.send(6,0,0);return true;}
+        if(dest.contains(e.getX(),e.getY()) || held!=0){
+            link.send(1,axis(e.getX(),dest.left,dest.width()),axis(e.getY(),dest.top,dest.height()));
+        }else return true;
+        if(a==MotionEvent.ACTION_HOVER_ENTER||a==MotionEvent.ACTION_HOVER_MOVE)return true;
         if(a==MotionEvent.ACTION_SCROLL)link.send(4,0,Math.round(120*e.getAxisValue(MotionEvent.AXIS_VSCROLL)));
         int mask=e.getButtonState();
         // Some input bridges send DOWN/UP without a mouse button mask.
         if(a==MotionEvent.ACTION_DOWN && mask==0)mask=MotionEvent.BUTTON_PRIMARY;
-        if(a==MotionEvent.ACTION_UP || a==MotionEvent.ACTION_CANCEL)mask=0;
+        if(a==MotionEvent.ACTION_UP)mask=0;
         for(int bit=1;bit<=4;bit*=2)if(((mask^held)&bit)!=0)
             link.send(3,bit==1?2:bit==2?8:32,(mask&bit)!=0?1:0);
         held=mask;return true;
