@@ -43,7 +43,7 @@ final class StreamView extends SurfaceView implements SurfaceHolder.Callback {
         return "约"+Math.round(Math.max(2,(mbps*quality+50)/100)*7.5f)+" MB";
     }
     StreamView(Main m,Link l){
-        super(m);link=l;presenter=new Presenter(this);setSecure(true);getHolder().addCallback(this);getHolder().setFixedSize(l.width,l.height);
+        super(m);link=l;presenter=new Presenter(this);getHolder().addCallback(this);getHolder().setFixedSize(l.width,l.height);
         width=l.width;height=l.height;quality=m.prefs.getInt("quality",100);
         if(android.os.Build.VERSION.SDK_INT>=35)setRequestedFrameRate(120);
     }
@@ -87,6 +87,7 @@ final class StreamView extends SurfaceView implements SurfaceHolder.Callback {
             try{
                 while(!link.closed){
                     int n=Integer.reverseBytes(in.readInt());
+                    if(n==-63){link.readPrivacy(in);continue;}
                     if(n==-62){stamp=Integer.reverseBytes(in.readInt());continue;}
                     if(n==-61){
                         int rate=Integer.reverseBytes(in.readInt()),percent=Integer.reverseBytes(in.readInt());
@@ -112,7 +113,7 @@ final class StreamView extends SurfaceView implements SurfaceHolder.Callback {
                         // This is still one ACK per frame. Older hosts ignore invalid profiles.
                         link.send(0,-62,(int)(now/1_000_000L));
                         nextMarker=now+500_000_000L;
-                    }else link.send(0,target,quality);
+                    }else link.ack(target,quality);
                 }
             }finally{link.close();output.join(500);}
         }finally{presenter.close();codec.release();}

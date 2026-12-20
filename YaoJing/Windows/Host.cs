@@ -14,7 +14,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using System.Linq;
 
-[assembly:System.Reflection.AssemblyVersion("0.4.3.0")]
+[assembly:System.Reflection.AssemblyVersion("0.5.0.0")]
 class Host : Form {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"YaoJing");
@@ -22,6 +22,10 @@ class Host : Form {
     static readonly string Target = Path.Combine(Dir,"reverse-ipv6");
     volatile string destination;
     readonly X509Certificate2 cert;
+    readonly PrivacyScreen privacy;
+    readonly Button curtain=new Button(),choose=new Button(),reset=new Button();
+    readonly CheckBox protectOnConnect=new CheckBox();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool LockWorkStation();
     readonly NotifyIcon tray = new NotifyIcon();
     readonly Label state = new Label();
     readonly TextBox addresses = new TextBox(), code = new TextBox();
@@ -84,7 +88,45 @@ class Host : Form {
             tray.Icon=connected?SystemIcons.Warning:SystemIcons.Application;
         }
     }
+    bool Connected(){
+        lock(gate)return current.Any(c=>c!=null);
+    }
+    void UpdateCover(){
+        bool active=privacy.Status==1;
+        curtain.Enabled=Connected();
+        curtain.Text=active?"关闭隐私屏":"开启隐私屏";
+        choose.Enabled=!active;
+        choose.Text=privacy.Custom?"更换壁纸":"选择壁纸";
+        reset.Enabled=privacy.Custom&&!active;
+        if(privacy.Status==2)state.Text="隐私屏未生效 · 请检查本机";
+        else if(active)state.Text="隐私屏已开启 · 本机键鼠已暂停";
+    }
+    void SetCover(bool on){
+        if(on && Connected() && !paused)privacy.Start();
+        else privacy.Stop();
+        UpdateCover();
+    }
+    int PrivacyCommand(TcpClient client,int slot,int action){
+        if(action==1 || action==2){
+            Invoke((Action)delegate{
+                lock(gate)if(current[slot]!=client || paused)return;
+                SetCover(action==1);
+            });
+        }
+        return privacy.Status;
+    }
+    void ChangePicture(bool useDefault){
+        try{
+            if(useDefault)privacy.Choose(null);
+            else using(var chooser=new OpenFileDialog{Title="选择隐私屏壁纸",Filter="图片|*.png;*.jpg;*.jpeg;*.bmp"}){
+                if(chooser.ShowDialog(this)!=DialogResult.OK || privacy.Status==1)return;
+                privacy.Choose(chooser.FileName);
+            }
+            UpdateCover();
+        }catch(Exception){MessageBox.Show("无法读取壁纸，请使用较小的 JPG、PNG 或 BMP 文件。");}
+    }
     void Disconnect() {
+        privacy.Stop();
         lock(gate) {
             pin=null;
             foreach(var c in current)if(c!=null)c.Close();
@@ -104,10 +146,14 @@ class Host : Form {
     }
     Host() {
         cert=Identity();
-        Text="遥境   /   Windows  0.4.3";
+        privacy=new PrivacyScreen(Dir,delegate {
+            BeginInvoke((Action)delegate{LockWorkStation();Disconnect();});
+        });
+        Application.ApplicationExit+=delegate{privacy.Dispose();};
+        Text="遥境   /   Windows  0.5.0";
         Font=new Font("Microsoft YaHei UI",10);
         BackColor=Color.White; ForeColor=Color.FromArgb(16,58,73);
-        ClientSize=new Size(510,518); FormBorderStyle=FormBorderStyle.FixedSingle;
+        ClientSize=new Size(510,638); FormBorderStyle=FormBorderStyle.FixedSingle;
         MaximizeBox=false; StartPosition=FormStartPosition.CenterScreen;
         Add(state,"",20,460,38).Font=new Font(Font.FontFamily,14,FontStyle.Bold);
         Add(new Label(),"电脑地址   ·   同一网络优先填写 IPv6",66,462,24);
@@ -150,6 +196,22 @@ class Host : Form {
                 (ip.GetAddressBytes()[0]&224)!=32){ MessageBox.Show("请先绑定手机，再填写手机的全球单播 IPv6。");return; }
             File.WriteAllText(Target,ip.ToString());destination=ip.ToString();
         };
+        Add(protectOnConnect,"连接时自动开启隐私屏",510,460,30);
+        using(var prefs=Registry.CurrentUser.OpenSubKey(@"Software\YaoJing"))
+            protectOnConnect.Checked=prefs!=null && Convert.ToInt32(prefs.GetValue("Privacy",0))==1;
+        protectOnConnect.CheckedChanged+=delegate{
+            using(var prefs=Registry.CurrentUser.CreateSubKey(@"Software\YaoJing"))
+                prefs.SetValue("Privacy",protectOnConnect.Checked?1:0);
+        };
+        Add(curtain,"开启隐私屏",546,145,38).Click+=delegate{SetCover(privacy.Status!=1);};
+        Add(choose,"选择壁纸",546,145,38,181).Click+=delegate{ChangePicture(false);};
+        Add(reset,"恢复默认",546,145,38,339).Click+=delegate{ChangePicture(true);};
+        Add(new Label(),"本机按 Ctrl + Alt + F12 可紧急断开并锁定 Windows",597,465,27);
+        SystemEvents.DisplaySettingsChanged+=delegate{
+            if(IsHandleCreated)BeginInvoke((Action)delegate{
+                if(privacy.Status==1){privacy.Stop();SetCover(true);}
+            });
+        };
         tray.ContextMenu=new ContextMenu();
         tray.ContextMenu.MenuItems.Add("打开遥境",delegate { ShowHost(); });
         tray.ContextMenu.MenuItems.Add("断开并暂停",delegate { if(!paused){ paused=true; pause.Text="恢复连接"; Disconnect(); } });
@@ -160,7 +222,7 @@ class Host : Form {
             else { paused=true; Disconnect(); tray.Dispose(); }
         };
         var timer=new System.Windows.Forms.Timer { Interval=1000 };
-        timer.Tick+=delegate { RefreshState(); };
+        timer.Tick+=delegate { RefreshState(); UpdateCover(); };
         timer.Start();
         Action list=delegate {
             addresses.Lines=NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==OperationalStatus.Up && !n.Description.ToLowerInvariant().Contains("vmware") &&
@@ -170,7 +232,7 @@ class Host : Form {
         };
         list();
         NetworkChange.NetworkAddressChanged+=delegate { if(IsHandleCreated) BeginInvoke(list); };
-        RefreshState(); tray.Visible=true;
+        RefreshState(); UpdateCover(); tray.Visible=true;
         listener.Server.DualMode=true; listener.Server.ExclusiveAddressUse=true; listener.Start();
         new Thread(Accept){IsBackground=true}.Start();
         new Thread(Discover){IsBackground=true}.Start();
@@ -246,7 +308,7 @@ class Host : Form {
             byte[] secret=r.ReadBytes(32);
             if(secret.Length!=32) return;
             string digest=Hash(secret);
-            int slot;
+            int slot;bool firstConnection;
             lock(gate) {
                 if(paused){tls.WriteByte(2);return;}
                 slot=Array.FindIndex(Devices,path=>File.Exists(path) && File.ReadAllText(path)==digest);
@@ -259,6 +321,7 @@ class Host : Form {
                 if(reverse && slot!=0){tls.WriteByte(0);return;}
                 if(current[slot]!=null){tls.WriteByte(2);return;}
                 pin=null;
+                firstConnection=!current.Any(item=>item!=null);
                 current[slot]=c;
             }
             try {
@@ -268,9 +331,20 @@ class Host : Form {
                     var writer=new BinaryWriter(tls);
                     writer.Write(-61); writer.Write(data.Length); writer.Write(data); writer.Flush();
                 }
-                BeginInvoke((Action)delegate { Hide(); RefreshState(); tray.ShowBalloonTip(2500,"遥境","已授权的"+Labels[slot]+"正在控制电脑",ToolTipIcon.Info); });
-                Desktop.Run(c,tls,r,version==2 && File.Exists(Video.Tool),reverse);
-            } finally { lock(gate) current[slot]=null; }
+                Invoke((Action)delegate {
+                    Hide();RefreshState();
+                    if(firstConnection && protectOnConnect.Checked)SetCover(true);
+                    UpdateCover();
+                    if(privacy.Status!=1)tray.ShowBalloonTip(2500,"遥境","已授权的"+Labels[slot]+"正在控制电脑",ToolTipIcon.Info);
+                });
+                Desktop.Run(c,tls,r,version==2 && File.Exists(Video.Tool),reverse,action=>PrivacyCommand(c,slot,action));
+            } finally {
+                lock(gate)current[slot]=null;
+                if(IsHandleCreated)BeginInvoke((Action)delegate{
+                    if(!Connected())privacy.Stop();
+                    RefreshState();UpdateCover();
+                });
+            }
         }
     }
     [STAThread] static void Main(string[] args) {

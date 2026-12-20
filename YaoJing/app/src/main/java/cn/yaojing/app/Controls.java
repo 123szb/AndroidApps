@@ -154,6 +154,24 @@ final class Controls extends Kit {
         share(tools,key("适应",TILE,()->{desk.reset();hide();}),44,2);
         capture=key(desk.hasPointerCapture()?"释放鼠标":"捕获鼠标",TILE,()->{hide();m.toggle();});
         share(tools,capture,44,2);
+        TextView privacy=key("",TILE,()->link.setPrivacy(link.privacy!=1));
+        row(body,privacy,42,8);
+        privacy.post(new Runnable(){
+            int last=-10;
+            public void run(){
+                if(page!=1||m.controls!=Controls.this||!privacy.isAttachedToWindow())return;
+                int state=link.privacy;
+                if(state!=last){
+                    last=state;
+                    privacy.setEnabled(state>=0);
+                    privacy.setText(state<0?"隐私屏 · 等待电脑端支持":state==1?"关闭电脑隐私屏":
+                            state==2?"隐私屏未生效 · 重试":"开启电脑隐私屏");
+                    privacy.setTextColor(state==2?RED:WHITE);
+                    surface(privacy,state==1?BLUE:TILE,11);
+                }
+                privacy.postDelayed(this,250);
+            }
+        });
         check(body,"显示性能数据",m.metrics.visible,"metrics",m.metrics::setMetrics);
         if(m.video!=null){
             row(body,text("目标帧率  ·  每分钟流量",13,MUTED),28,8);

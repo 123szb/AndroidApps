@@ -35,7 +35,7 @@ public class Main extends Activity {
                 }
                 if(!hidePanel()){if(link!=null)finishLink("已断开");else finish();}
             });
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        // Keep the pairing code out of screenshots. The remote desktop can be captured.
         home("");
     }
     @Override protected void onStart(){
@@ -52,6 +52,7 @@ public class Main extends Activity {
         attrs.preferredDisplayModeId=0; attrs.preferredRefreshRate=0;getWindow().setAttributes(attrs);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().getDecorView().setSystemUiVisibility(0);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         landing=new Home(this,message);
     }
     void forget(){
@@ -99,6 +100,7 @@ public class Main extends Activity {
             controls=new Controls(this,p);
             landing=null;
             setContentView(p);desk.requestFocus();
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
         }
         desk.image=b;desk.invalidate();
     }

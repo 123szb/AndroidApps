@@ -44,6 +44,26 @@ final class Link implements X509TrustManager {
     }
     public X509Certificate[] getAcceptedIssuers(){return new X509Certificate[0];}
 
+    volatile int privacy=-1;
+    private final java.util.concurrent.atomic.AtomicInteger request=new java.util.concurrent.atomic.AtomicInteger();
+    private volatile long pollAfter;
+    void setPrivacy(boolean on){
+        request.set(on?1:2);
+    }
+    // Reuse one normal frame ACK, so polling cannot inflate the send window.
+    void ack(int rate,int quality){
+        int action=request.getAndSet(0);
+        long now=System.nanoTime();
+        if(action!=0 || now>=pollAfter){
+            pollAfter=now+800_000_000L;
+            send(0,-63,action);
+        }else send(0,rate,quality);
+    }
+    void readPrivacy(DataInputStream in) throws IOException {
+        int state=Integer.reverseBytes(in.readInt());
+        if(state<0||state>2)throw new IOException();
+        privacy=state;
+    }
     volatile long lastInput;
     void send(int op,int x,int y) {
         if(op>0&&op!=6)lastInput=System.nanoTime();
@@ -182,6 +202,7 @@ final class Link implements X509TrustManager {
                 sender.start();
                 while(!closed) {
                     int n=Integer.reverseBytes(in.readInt());
+                    if(n==-63){readPrivacy(in);continue;}
                     if(n==-61){
                         int size=Integer.reverseBytes(in.readInt());
                         if(size<0||size>400)throw new IOException();
@@ -200,7 +221,7 @@ final class Link implements X509TrustManager {
                         return;
                     }
                     if(n<0 || n>8000000) throw new IOException();
-                    if(n==0){send(0,0,0);continue;}
+                    if(n==0){ack(0,0);continue;}
                     byte[] buf=new byte[n]; in.readFully(buf);
                     BitmapFactory.Options opt=new BitmapFactory.Options();
                     opt.inJustDecodeBounds=true;
@@ -210,7 +231,7 @@ final class Link implements X509TrustManager {
                     Bitmap image=BitmapFactory.decodeByteArray(buf,0,n,opt);
                     if(image==null) throw new IOException();
                     owner.runOnUiThread(()->{
-                        if(owner.link==this && !closed) {owner.frame(image);send(0,0,0);}
+                        if(owner.link==this && !closed) {owner.frame(image);ack(0,0);}
                     });
                 }
             } catch(SSLHandshakeException ex){error="无法确认电脑身份，请核对地址和配对码";}

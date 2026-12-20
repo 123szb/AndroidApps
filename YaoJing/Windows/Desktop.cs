@@ -66,7 +66,7 @@ class Desktop {
         foreach(int b in buttons)if(--heldButtons[b]==0)Mouse(b*2);
         keys.Clear(); buttons.Clear();
     }
-    static void Frames(Stream stream,AutoResetEvent next) {
+    static void Frames(Stream stream,AutoResetEvent next,Video encoder) {
         var bounds=Screen.PrimaryScreen.Bounds;
         double scale=Math.Min(1,Math.Min(1920.0/bounds.Width,1200.0/bounds.Height));
         var size=new Size((int)(bounds.Width*scale),(int)(bounds.Height*scale));
@@ -85,26 +85,31 @@ class Desktop {
                 var data=buf.GetBuffer(); int len=(int)buf.Length;
                 bool same=last!=null && last.Length==len;
                 if(same) for(int i=0;i<len;i++) if(last[i]!=data[i]){ same=false; break; }
+                encoder.ReportPrivacy(writer);
                 writer.Write(same?0:len);
                 if(!same){ writer.Write(data,0,len); last=buf.ToArray(); }
                 Thread.Sleep(same?110:35);
             }
         }
     }
-    public static void Run(TcpClient c,Stream stream,BinaryReader r,bool video,bool reverse) {
+    public static void Run(TcpClient c,Stream stream,BinaryReader r,bool video,bool reverse,Func<int,int> privacy) {
         var input=new Desktop();
         var next=new AutoResetEvent(true);
         var ahead=new Semaphore(16,16);
         var encoder=new Video();
         var worker=new Thread(delegate() {
-            try{ if(video)encoder.Run(stream,ahead,reverse);else Frames(stream,next); } catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex);}
+            try{ if(video)encoder.Run(stream,ahead,reverse);else Frames(stream,next,encoder); } catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex);}
             finally{ c.Close(); }
         }){IsBackground=true};
         worker.Start();
         try {
             while(true) {
                 int op=r.ReadByte(), x=r.ReadInt32(), y=r.ReadInt32();
-                if(op==0) {if(video){encoder.Configure(x,y);ahead.Release();}else next.Set();} else lock(inputGate)input.Input(op,x,y);
+                if(op==0){
+                    if(x==-63)encoder.SetPrivacy(privacy(y));
+                    else if(video)encoder.Configure(x,y);
+                    if(video)ahead.Release();else next.Set();
+                }else lock(inputGate)input.Input(op,x,y);
             }
         } finally {
             lock(inputGate)input.Release();

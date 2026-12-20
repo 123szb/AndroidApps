@@ -8,6 +8,13 @@ class Video {
     volatile int requested=12000+99;
     volatile bool report;
     int echo;
+    int privacyStatus=-1;
+    // Only send this extension to clients that requested it in a frame ACK.
+    public void SetPrivacy(int status){Interlocked.Exchange(ref privacyStatus,status);}
+    public void ReportPrivacy(BinaryWriter writer){
+        int value=Interlocked.Exchange(ref privacyStatus,-1);
+        if(value>=0){writer.Write(-63);writer.Write(value);}
+    }
 
     public void Configure(int rate,int percent) {
         // An optional timing marker replaces a single profile ACK. Older
@@ -69,6 +76,7 @@ class Video {
                         output.Write(-61);output.Write(fps);output.Write(percent);output.Write(w);output.Write(h);output.Write(rate);
                         announced=true;
                     }
+                    ReportPrivacy(output);
                     int stamp=Interlocked.Exchange(ref echo,0);
                     if(stamp!=0){output.Write(-62);output.Write(stamp);}
                     packet[0]=(byte)len;packet[1]=(byte)(len>>8);
