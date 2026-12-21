@@ -23,6 +23,30 @@ public final class SkipService extends AccessibilityService {
     private SharedPreferences prefs;
     private final Runnable scan = this::inspect;
 
+    private long nextVideoCheck;
+    private boolean pendingVideo;
+    private final Runnable videoCheck = () -> {
+        pendingVideo = false;
+        if (!videoEnabled()) return;
+        long start = SystemClock.uptimeMillis();
+        nextVideoCheck = start + 120;
+        String rule = BiliCountdown.cancel(this, start);
+        if (rule != null) {
+            nextVideoCheck = start + 900;
+            recordClick(rule, SystemClock.uptimeMillis()-start);
+        }
+    };
+
+    private boolean videoEnabled() {
+        return BiliCountdown.PACKAGE.equals(foreground) && allowed() && prefs.getBoolean("late",false);
+    }
+
+    private void stopVideo() {
+        handler.removeCallbacks(videoCheck);
+        pendingVideo = false;
+        nextVideoCheck = 0;
+    }
+
     // Service and activity lifecycle callbacks run on the main thread.
     static boolean connected;
     static Runnable stateListener;
@@ -34,7 +58,7 @@ public final class SkipService extends AccessibilityService {
 
     @Override public boolean onUnbind(Intent intent) {
         stop();
-        setConnected(false);
+        stopVideo(); setConnected(false);
         return super.onUnbind(intent);
     }
 
@@ -48,8 +72,8 @@ public final class SkipService extends AccessibilityService {
         handler.removeCallbacks(scan);
     }
 
-    @Override public void onInterrupt() { stop(); }
-    @Override public void onDestroy() { stop(); setConnected(false); super.onDestroy(); }
+    @Override public void onInterrupt() { stopVideo(); stop(); }
+    @Override public void onDestroy() { stopVideo(); stop(); setConnected(false); super.onDestroy(); }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
         if (prefs == null || e.getPackageName() == null) return;
@@ -65,6 +89,15 @@ public final class SkipService extends AccessibilityService {
             "ctrip.business.splash.CtripSplashActivity".equals(String.valueOf(e.getClassName())))
             ctripWindow=e.getWindowId();
         if (window) lastWindow = e.getWindowId();
+        if (window && changed) stopVideo();
+        if (BiliCountdown.PACKAGE.equals(pkg) && (window || (!changed &&
+                (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
+                 type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED))) && !pendingVideo &&
+                prefs.getBoolean("late",false) && prefs.getBoolean("enabled",false) &&
+                prefs.getBoolean("app."+pkg,false)) {
+            pendingVideo = true;
+            handler.postAtTime(videoCheck, Math.max(now,nextVideoCheck));
+        }
         if (changed || splash) {
             if (!window) return;
             stop();
@@ -343,6 +376,10 @@ public final class SkipService extends AccessibilityService {
             boolean byId=CLOSE_ID.matcher(id).matches() && n.getText()==null && n.getContentDescription()==null;
             if (CLOSE.matcher(text).matches() || CLOSE.matcher(desc).matches() || byId) {
                 AccessibilityNodeInfo t=n.isClickable()?n:n.getParent();
+                // A vote in the player can coexist with a separate ad below it.
+                if (BiliCountdown.PACKAGE.equals(foreground) && t!=null &&
+                        bounds(t).centerY() < frame.top+frame.height()*.30f &&
+                        !"关闭广告".equals(text) && !"关闭广告".equals(desc)) continue;
                 if(t!=null && closeArea(frame,bounds(t)) &&
                     (t==n || t.getChildCount()==1) &&
                     ((ad && ("关闭广告".equals(text) || "关闭广告".equals(desc))) ||

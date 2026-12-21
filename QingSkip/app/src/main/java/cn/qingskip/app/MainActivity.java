@@ -104,7 +104,7 @@ public final class MainActivity extends Activity {
         if (b != null && b.getBoolean("showGuide") && !SkipService.connected) explainPermission();
         label(body,"结合倒计时、广告标记和按钮布局识别角落的跳过按钮。每次进入前台或开屏页检测 5 秒，部分启动较慢的应用检测 8 秒。",14,0xff636580,false)
             .setPadding(0,dp(16),0,dp(14));
-        option(body,"late","使用中跳过广告","界面变化时检查所选应用，也处理带关闭叉的广告弹窗。");
+        option(body,"late","使用中跳过广告","检查所选应用的广告弹窗。B 站竖屏播放时，识别广告倒计时并尝试点取消，必要时按提示位置点击。");
         option(body,"member","关闭会员推广","只尝试关闭有明确会员推广提示的弹窗。");
         option(body,"offers","关闭领券和悬浮窗推广","识别应用内的领券、红包和悬浮窗邀请，只点关闭，不操作系统授权。");
         option(body,"reward","跳过奖励视频","可能无法获得奖励。放弃奖励的确认由你决定。");
