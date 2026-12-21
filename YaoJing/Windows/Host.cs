@@ -14,7 +14,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using System.Linq;
 
-[assembly:System.Reflection.AssemblyVersion("0.5.2.0")]
+[assembly:System.Reflection.AssemblyVersion("0.5.6.0")]
 class Host : Form {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"YaoJing");
@@ -150,7 +150,7 @@ class Host : Form {
             BeginInvoke((Action)delegate{LockWorkStation();Disconnect();});
         });
         Application.ApplicationExit+=delegate{privacy.Dispose();};
-        Text="遥境   /   Windows  0.5.2";
+        Text="遥境   /   Windows  0.5.6";
         Font=new Font("Microsoft YaHei UI",10);
         BackColor=Color.White; ForeColor=Color.FromArgb(16,58,73);
         ClientSize=new Size(510,638); FormBorderStyle=FormBorderStyle.FixedSingle;

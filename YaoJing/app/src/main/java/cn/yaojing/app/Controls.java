@@ -242,7 +242,7 @@ final class Controls extends Kit {
                 desk.resetMouse();
                 label.setText("外接鼠标灵敏度    "+desk.mousePercent+"%");
                 hint.setText(mouseHint());
-                m.prefs.edit().putInt("mousePercent",desk.mousePercent).apply();
+                m.prefs.edit().putInt("externalMousePercent",desk.mousePercent).apply();
             }
             public void onStartTrackingTouch(SeekBar b){}
             public void onStopTrackingTouch(SeekBar b){}
@@ -251,7 +251,7 @@ final class Controls extends Kit {
         row(body,hint,-2,0);
     }
     String mouseHint(){
-        return desk.mousePercent==100?"100% 沿用系统速度，其他档位匀速移动":"匀速移动中，用手轻点右侧箭头打开设置";
+        return desk.mousePercent==100?"电脑原速 · 用手轻点右侧箭头打开设置":"匀速移动中，用手轻点右侧箭头打开设置";
     }
     void check(LinearLayout body,String title,boolean initial,String id,java.util.function.Consumer<Boolean> set){
         Switch sw=new Switch(m);sw.setText(title);sw.setTextColor(WHITE);sw.setTextSize(14);sw.setChecked(initial);

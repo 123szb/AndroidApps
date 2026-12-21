@@ -12,7 +12,7 @@
 | 拾音 | [ShiYin](./ShiYin/README.md) | [拾音 0.2.2](./ShiYin/拾音-0.2.2.apk) | 音乐采集、分曲、曲库搜索、我喜欢和后台播放 |
 | 双途 | [ShuangTu](./ShuangTu/README.md) | [双途 1.2](./ShuangTu/双途-1.2.apk) | 在 Wi-Fi 和蜂窝网络之间按连接选路 |
 | 流影 | [LiuYing](./LiuYing/README.md) | [流影 0.1.1](./LiuYing/流影-0.1.1.apk) | 游戏和视频补帧实验版、悬浮帧率监测 |
-| 遥境 | [YaoJing](./YaoJing/README.md) | [遥境 0.5.5](./YaoJing/遥境-0.5.5.apk) | 手机和平板双设备控制、全屏显示、外接鼠标调速与电脑隐私屏，配套 [Windows 0.5.2](./YaoJing/Windows/YaoJing-0.5.2.exe) |
+| 遥境 | [YaoJing](./YaoJing/README.md) | [遥境 0.5.6](./YaoJing/遥境-0.5.6.apk) | 手机和平板双设备控制、全屏显示、外接鼠标沿用电脑速度与电脑隐私屏，配套 [Windows 0.5.6](./YaoJing/Windows/YaoJing-0.5.6.exe) |
 
 ## 应用内更新
 

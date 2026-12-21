@@ -38,13 +38,19 @@ class Desktop {
         keybd_event(k,(byte)MapVirtualKey(k,0),(down?0:2)|(extended?1:0),UIntPtr.Zero);
     }
     static void Mouse(int flags,int data=0) { mouse_event(flags,0,0,data,UIntPtr.Zero); }
+    static int PixelCenter(int value,int size){
+        long pixel=Math.Min(65535,Math.Max(0,value))*(size-1L)/65535;
+        return (int)((pixel*65536+32768)/size);
+    }
     void Input(int op,int x,int y) {
         switch(op) {
             case 1:
                 var b=Screen.PrimaryScreen.Bounds;
-                Cursor.Position=new Point((int)(Math.Min(65535,Math.Max(0,x))*(b.Width-1L)/65535),(int)(Math.Min(65535,Math.Max(0,y))*(b.Height-1L)/65535));
+                // Send a real MOVE | ABSOLUTE event. Warping Cursor.Position
+                // alone can leave the Windows taskbar's hover state unchanged.
+                mouse_event(0x8001,PixelCenter(x,b.Width),PixelCenter(y,b.Height),0,UIntPtr.Zero);
                 break;
-            case 2: mouse_event(1,x,y,0,UIntPtr.Zero); break;
+            case 2: if(x!=0||y!=0)mouse_event(1,x,y,0,UIntPtr.Zero); break;
             case 3:
                 if(x!=2 && x!=8 && x!=32) break;
                 if(y!=0){if(buttons.Add(x) && ++heldButtons[x]==1)Mouse(x);}
