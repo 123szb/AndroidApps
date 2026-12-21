@@ -232,19 +232,26 @@ final class Controls extends Kit {
         head.addView(label,new LinearLayout.LayoutParams(0,-1,1));
         SeekBar bar=new SeekBar(m);
         bar.setContentDescription("外接鼠标灵敏度");
-        bar.setMax(30);bar.setProgress((desk.mousePercent-50)/5);
-        head.addView(key("重置",TILE,()->bar.setProgress(10)),d(56),d(34));
+        bar.setMax(38);bar.setProgress((desk.mousePercent-10)/5);
+        head.addView(key("重置",TILE,()->bar.setProgress(18)),d(56),d(34));
+        TextView hint=text("",12,MUTED);
+        hint.setText(mouseHint());
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onProgressChanged(SeekBar b,int n,boolean user){
-                desk.mousePercent=50+n*5;
+                desk.mousePercent=10+n*5;
                 desk.resetMouse();
                 label.setText("外接鼠标灵敏度    "+desk.mousePercent+"%");
+                hint.setText(mouseHint());
                 m.prefs.edit().putInt("mousePercent",desk.mousePercent).apply();
             }
             public void onStartTrackingTouch(SeekBar b){}
             public void onStopTrackingTouch(SeekBar b){}
         });
         row(body,bar,40,0);
+        row(body,hint,-2,0);
+    }
+    String mouseHint(){
+        return desk.mousePercent==100?"100% 沿用系统速度，其他档位匀速移动":"匀速移动中，用手轻点右侧箭头打开设置";
     }
     void check(LinearLayout body,String title,boolean initial,String id,java.util.function.Consumer<Boolean> set){
         Switch sw=new Switch(m);sw.setText(title);sw.setTextColor(WHITE);sw.setTextSize(14);sw.setChecked(initial);

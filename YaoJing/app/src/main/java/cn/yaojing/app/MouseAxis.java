@@ -1,21 +1,15 @@
 package cn.yaojing.app;
 
-// Apply gain locally, then send an absolute coordinate. Android retains its
-// system pointer speed and the Windows host never accelerates this movement.
+// Integrate device motion before rounding to desktop pixels. Never correct
+// towards the Android cursor: it stops at the edge before a slow cursor does.
 final class MouseAxis {
-    private float last=Float.NaN,position;
-    void reset(){last=Float.NaN;}
-    float map(float raw,float min,float max,int percent){
-        float p=Math.max(min,Math.min(max,raw));
-        if(Float.isNaN(last)||percent==100)position=p;
-        else {
-            position+=(p-last)*percent/100f;
-            // Without pointer capture the system pointer stops at each edge.
-            // Taper the offset there so every corner remains reachable.
-            float limit=Math.min((max-min)*.15f,Math.min(p-min,max-p)*.75f);
-            position=Math.max(p-limit,Math.min(p+limit,position));
-        }
-        last=p;
-        return position;
+    private double position=Double.NaN;
+    void reset(){position=Double.NaN;}
+    void start(float p){position=p;}
+    float advance(float delta,float min,float max,int percent){
+        if(Double.isNaN(position))position=(min+max)/2;
+        // A slow mouse count on the Y700 moves the native cursor about 2 px.
+        position=Math.max(min,Math.min(max,position+delta*2.0*percent/100.0));
+        return (float)position;
     }
 }

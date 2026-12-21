@@ -123,7 +123,34 @@ final class Desk extends View {
             && owner.controls!=null && owner.controls.page<0 && !link.closed;
     }
     void updatePointer(){
-        setPointerIcon(controlsDesktop()?PointerIcon.getSystemIcon(owner,PointerIcon.TYPE_NULL):null);
+        boolean enabled=controlsDesktop();
+        if(!enabled || mousePercent==100)releasePointerCapture();
+        setPointerIcon(enabled?PointerIcon.getSystemIcon(owner,PointerIcon.TYPE_NULL):null);
+    }
+    @Override public void onPointerCaptureChange(boolean captured){
+        super.onPointerCaptureChange(captured);
+        if(captured){
+            if(!controlsDesktop()||mousePercent==100)releasePointerCapture();
+        }else if(held!=0){
+            held=0;
+            link.send(6,0,0);
+        }
+    }
+    @Override public boolean onCapturedPointerEvent(MotionEvent e){
+        if(!controlsDesktop()||mousePercent==100)return false;
+        int a=e.getActionMasked();
+        if(a==MotionEvent.ACTION_MOVE && !dest.isEmpty()){
+            // Sum all samples, not just the last one of a batched mouse report.
+            float x=0,y=0;
+            for(int i=0;i<=e.getHistorySize();i++){
+                float rx=i==e.getHistorySize()?e.getX():e.getHistoricalX(i);
+                float ry=i==e.getHistorySize()?e.getY():e.getHistoricalY(i);
+                x=mouseX.advance(rx,Math.max(0,dest.left),Math.min(getWidth(),dest.right)-1,mousePercent);
+                y=mouseY.advance(ry,Math.max(0,dest.top),Math.min(getHeight(),dest.bottom)-1,mousePercent);
+            }
+            link.send(1,axis(x,dest.left,dest.width()),axis(y,dest.top,dest.height()));
+        }
+        return mouseButtons(e);
     }
     @Override public PointerIcon onResolvePointerIcon(MotionEvent e,int index){
         if(!controlsDesktop() || !e.isFromSource(InputDevice.SOURCE_MOUSE)
@@ -146,13 +173,23 @@ final class Desk extends View {
         if(!controlsDesktop())return false;
         int a=e.getActionMasked();
         if(a==MotionEvent.ACTION_HOVER_EXIT)return true;
-        if(a==MotionEvent.ACTION_CANCEL){held=0;resetMouse();link.send(6,0,0);return true;}
+        if(a==MotionEvent.ACTION_CANCEL)return mouseButtons(e);
+        if(hasPointerCapture())return true;
         if(dest.contains(e.getX(),e.getY()) || held!=0){
-            float x=mouseX.map(e.getX(),Math.max(0,dest.left),Math.min(getWidth(),dest.right)-1,mousePercent);
-            float y=mouseY.map(e.getY(),Math.max(0,dest.top),Math.min(getHeight(),dest.bottom)-1,mousePercent);
+            float x=e.getX(),y=e.getY();
+            if(mousePercent!=100 && held==0 && (a==MotionEvent.ACTION_HOVER_ENTER||a==MotionEvent.ACTION_HOVER_MOVE)){
+                mouseX.start(x);mouseY.start(y);
+                requestFocus();
+                requestPointerCapture();
+            }
             link.send(1,axis(x,dest.left,dest.width()),axis(y,dest.top,dest.height()));
         }else {resetMouse();return true;}
         if(a==MotionEvent.ACTION_HOVER_ENTER||a==MotionEvent.ACTION_HOVER_MOVE)return true;
+        return mouseButtons(e);
+    }
+    boolean mouseButtons(MotionEvent e){
+        int a=e.getActionMasked();
+        if(a==MotionEvent.ACTION_CANCEL){held=0;resetMouse();link.send(6,0,0);return true;}
         if(a==MotionEvent.ACTION_SCROLL)link.send(4,0,Math.round(120*e.getAxisValue(MotionEvent.AXIS_VSCROLL)));
         int mask=e.getButtonState();
         // Some input bridges send DOWN/UP without a mouse button mask.
