@@ -125,9 +125,17 @@ final class Controls extends Kit {
         desk.requestFocus();updateMouse();m.immersive();return true;
     }
     float getHz(){return m.getWindowManager().getDefaultDisplay().getRefreshRate();}
-    void settings(){
+    void highlight(LinearLayout group,int selected){
+        for(int i=0;i<group.getChildCount();i++){
+            View item=group.getChildAt(i);
+            surface(item,(Integer)item.getTag()==selected?BLUE:TILE,11);
+        }
+    }
+    void settings(){settings(0);}
+    void settings(int offset){
         drawer.removeAllViews();
         ScrollView scroll=new ScrollView(m);drawer.addView(scroll,-1,-1);
+        if(offset>0)scroll.post(()->scroll.scrollTo(0,offset));
         LinearLayout body=stack(false);body.setPadding(d(15),d(12),d(15),d(16));scroll.addView(body);
         LinearLayout head=stack(true);row(body,head,40,0);
         TextView title=text("远程设置",18,WHITE);title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -184,7 +192,7 @@ final class Controls extends Kit {
                 TextView button=key(n+" FPS\n"+m.video.estimate(n),m.video.target==n?BLUE:TILE,()->{
                     m.prefs.edit().putInt("frameRate",n).apply();
                     m.applyRate(n);
-                    settings();
+                    highlight(choices,n);
                 });
                 if(!m.supportsRate(n)){button.setEnabled(false);button.setAlpha(0.4f);}
                 button.setTag(n);button.setTextSize(13);button.setLineSpacing(d(2),1);
@@ -194,10 +202,11 @@ final class Controls extends Kit {
             row(body,text("清晰度  ·  分辨率比例",13,MUTED),26,2);
             LinearLayout sizes=stack(true);row(body,sizes,40,0);
             for(int percent:new int[]{50,75,100}){
-                share(sizes,key(percent==100?"原画":percent+"%",m.video.quality==percent?BLUE:TILE,()->{
+                TextView button=key(percent==100?"原画":percent+"%",m.video.quality==percent?BLUE:TILE,()->{
                     m.prefs.edit().putInt("quality",percent).apply();
-                    m.video.quality=percent;settings();
-                }),40,2);
+                    m.video.quality=percent;highlight(sizes,percent);
+                });
+                button.setTag(percent);share(sizes,button,40,2);
             }
             check(body,"操作时优先低延迟",m.video.presenter.responsive,"responsive",v->m.video.presenter.responsive=v);
         }
@@ -206,7 +215,7 @@ final class Controls extends Kit {
         for(int i=0;i<2;i++){
             boolean pad=i==0;
             share(modes,key(pad?"鼠标模式":"触屏模式",desk.pad==pad?BLUE:TILE,()->{
-                desk.pad=pad;m.prefs.edit().putBoolean("pad",pad).apply();settings();
+                desk.pad=pad;m.prefs.edit().putBoolean("pad",pad).apply();settings(scroll.getScrollY());
             }),44,2);
         }
         TextView tip=text(desk.pad?(desk.tapEnabled?"滑动移鼠标，轻点左击，连点两次双击":"滑动只移动鼠标，使用悬浮键点击"):"点击定位，长按右击，滑动拖拽",12,MUTED);

@@ -16,7 +16,7 @@ final class Link implements X509TrustManager {
     final String address, fingerprint, pin;
     volatile Socket socket = new Socket();
     volatile ServerSocket listener;
-    boolean reverse,auto;
+    boolean reverse,auto,scanned;
     int width,height;
     final ArrayBlockingQueue<byte[]> events = new ArrayBlockingQueue<>(512);
     volatile boolean closed;
@@ -107,9 +107,9 @@ final class Link implements X509TrustManager {
     SSLSocket connectSaved(SSLContext ctx) throws Exception {
         java.util.Set<String> tried=new java.util.LinkedHashSet<>();
         Exception last=new NoRouteToHostException();
-        String cached=address+","+owner.prefs.getString("alternates","");
+        String cached=scanned?address:address+","+owner.prefs.getString("alternates","");
         String fresh="";
-        for(int pass=0;pass<3&&!closed;pass++){
+        for(int pass=0;pass<(scanned?1:3)&&!closed;pass++){
             if(pass==1){
                 try{fresh=discover();}catch(Exception unavailable){fresh="";}
             }
@@ -142,7 +142,7 @@ final class Link implements X509TrustManager {
                 ctx.init(null,new TrustManager[]{this},null);
                 String connected=address;
                 SSLSocket tls=null;
-                if(auto){
+                if(auto||scanned){
                     tls=connectSaved(ctx);
                     connected=socket.getInetAddress().getHostAddress();
                 }
@@ -159,7 +159,7 @@ final class Link implements X509TrustManager {
                 }else socket.connect(new InetSocketAddress(address,39861),5500);
                 socket.setSoTimeout(12000);
                 socket.setTcpNoDelay(true);
-                if(!auto){
+                if(tls==null){
                     tls=(SSLSocket)ctx.getSocketFactory().createSocket(socket,address,39861,true);
                     tls.setEnabledProtocols(new String[]{"TLSv1.2"});
                     tls.startHandshake();
@@ -181,7 +181,11 @@ final class Link implements X509TrustManager {
                     error=result==2?"电脑暂停或正在使用":"配对失败，请在电脑端重新生成配对码或解除旧绑定";
                     return;
                 }
-                if(!reverse)prefs.edit().putString("address",connected).putString("id",fingerprint).apply();
+                if(!reverse){
+                    SharedPreferences.Editor save=prefs.edit().putString("address",connected).putString("id",fingerprint);
+                    if(scanned)save.putString("alternates",address);
+                    save.apply();
+                }
                 sender=new Thread(()->{
                     try {
                         // No batching timer. Drain only what is already waiting, preserving
@@ -236,7 +240,7 @@ final class Link implements X509TrustManager {
                 }
             } catch(SSLHandshakeException ex){error="无法确认电脑身份，请核对地址和配对码";}
             catch(SocketTimeoutException | ConnectException | UnknownHostException | NoRouteToHostException e){
-                error="连接超时或不可达，请检查地址、电脑端和网络";
+                error=scanned?"IPv6 直连超时，请确认两端网络支持 IPv6 并重新扫码":"连接超时或不可达，请检查地址、电脑端和网络";
             } catch(Exception failure){android.util.Log.w("YaoJingFrame",failure.getClass().getSimpleName());}
             finally {
                 close();

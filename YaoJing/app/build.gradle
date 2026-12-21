@@ -5,8 +5,8 @@ android {
     defaultConfig {
         minSdk = 29
         targetSdk = 36
-        versionCode = 16
-        versionName = '0.5.6'
+        versionCode = 18
+        versionName = '0.6.1'
     }
     ndkVersion = '27.1.12297006'
     externalNativeBuild {
@@ -22,3 +22,4 @@ android {
 }
 
 android.sourceSets.main.java.srcDir rootProject.file('../shared/updater')
+dependencies { implementation 'com.google.zxing:core:3.5.3' }

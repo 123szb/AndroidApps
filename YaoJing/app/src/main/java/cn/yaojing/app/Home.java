@@ -37,14 +37,14 @@ final class Home extends Kit {
         LinearLayout details=stack(false);details.setPadding(d(12),0,0,0);head.addView(details,-1,-1);
         TextView title=text("Windows 电脑",18,WHITE);title.setTypeface(Typeface.DEFAULT_BOLD);row(details,title,31,0);
         row(details,text(paired?"已绑定   ·   加密直连":"首次连接需配对",13,paired?0xff77e6c8:MUTED),24,1);
-        if(!wide&&!paired)row(card,text("电脑地址",13,MUTED),24,16);
+        row(card,key("扫码连接  ·  IPv6",paired?TILE:BLUE,m::scan),50,14);
         LinearLayout fields=stack(wide);row(card,fields,-2,wide?12:0);
-        host=field(fields,"IPv4 或 IPv6 地址",wide);host.setText(m.prefs.getString("address",""));
+        host=field(fields,"IPv4 或 IPv6 地址",wide,"地址");host.setText(m.prefs.getString("address",""));
         if(!paired){
             if(!wide)row(fields,text("电脑端配对码",13,MUTED),24,12);
-            code=field(fields,"输入完整的 32 位代码",wide);
+            code=field(fields,"输入完整的 32 位代码",wide,"配对码");
         }else code=null;
-        connect=key(paired?"连接桌面":"配对并连接",BLUE,this::connect);connect.setTextSize(16);
+        connect=key(paired?"连接桌面":"配对并连接",paired?BLUE:TILE,this::connect);connect.setTextSize(16);
         (paired?host:code).setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO |
             android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         (paired?host:code).setOnEditorActionListener((v,id,event)->{
@@ -67,21 +67,37 @@ final class Home extends Kit {
         }
         TextView info=text(paired?"触控板操作":"连接准备",16,WHITE);info.setTypeface(Typeface.DEFAULT_BOLD);
         row(body,info,34,21);
-        TextView hint=text(paired?"滑动移动光标，轻点左击，双击打开文件。按住悬浮左键再滑动可拖动。点右侧箭头打开工具栏。":"打开电脑上的遥境，输入 WLAN 地址与临时配对码。请勿向他人展示配对码。",14,MUTED);
+        TextView hint=text(paired?"滑动移动光标，轻点左击，双击打开文件。按住悬浮左键再滑动可拖动。点右侧箭头打开工具栏。":"在电脑端遥境点击「扫码连接」，用本机扫描二维码。也可以手动填写地址和临时配对码。请勿向他人展示配对码。",14,MUTED);
         hint.setLineSpacing(d(5),1);row(body,hint,-2,4);
         if(paired)row(body,key("更换电脑",0,()->m.forget()),44,14);
         m.setContentView(scroll);
     }
-    EditText field(LinearLayout card,String hint,boolean wide){
+    static String clean(String text){
+        return text.trim().replace('。','.').replace('：',':').replace('．','.').replace(" ","").replace("　","");
+    }
+    EditText field(LinearLayout card,String hint,boolean wide,String label){
+        LinearLayout group=stack(false);
+        if(wide)share(card,group,98,3);else row(card,group,-2,5);
         EditText e=new EditText(m);e.setHint(hint);e.setTextColor(WHITE);e.setHintTextColor(MUTED);
         e.setPadding(d(12),0,d(10),0);e.setBackground(box(BG,11));e.setSingleLine();e.setTextSize(15);
         e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-        if(wide)share(card,e,48,2);else row(card,e,48,5);return e;
+        row(group,e,48,0);
+        LinearLayout actions=stack(true);row(group,actions,44,6);
+        share(actions,key("复制"+label,TILE,()->m.copyText(label,clean(e.getText().toString()))),44,2);
+        share(actions,key("粘贴"+label,TILE,()->{
+            android.content.ClipData clip=m.getSystemService(android.content.ClipboardManager.class).getPrimaryClip();
+            CharSequence raw=clip==null||clip.getItemCount()==0?null:clip.getItemAt(0).getText();
+            if(raw==null||raw.length()>256||clean(raw.toString()).isEmpty()){
+                Toast.makeText(m,"请先复制"+label,Toast.LENGTH_SHORT).show();return;
+            }
+            e.setText(clean(raw.toString()));e.setSelection(e.length());
+        }),44,2);
+        return e;
     }
     void connect(){
         if(m.link!=null){m.finishLink("已取消");return;}
-        String ip=host.getText().toString().trim().replace('。','.').replace('：',':').replace('．','.');
-        String id=paired?m.prefs.getString("id",""):code.getText().toString().replace(" ","").toUpperCase(Locale.ROOT);
+        String ip=clean(host.getText().toString());
+        String id=paired?m.prefs.getString("id",""):clean(code.getText().toString()).toUpperCase(Locale.ROOT);
         if(!android.net.InetAddresses.isNumericAddress(ip)){status.setText("请填写电脑的 IP 地址");return;}
         if(!paired&&!id.matches("[A-F0-9]{24}[0-9]{8}")){status.setText("请核对完整的 32 位配对码");return;}
         m.getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(host.getWindowToken(),0);

@@ -22,9 +22,11 @@ public class Main extends Activity {
     Controls controls;
     LinkStats metrics;
     boolean active;
+    boolean scanning;
     int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
+        scanning=state!=null&&state.getBoolean("scanning");
         prefs=getSharedPreferences("desktop",MODE_PRIVATE);
         if(android.os.Build.VERSION.SDK_INT>=33)
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,()->{
@@ -40,10 +42,37 @@ public class Main extends Activity {
     }
     @Override protected void onStart(){
         super.onStart();
-        if(link==null && landing!=null && landing.paired && prefs.getBoolean("autoConnect",true)
+        if(!scanning && link==null && landing!=null && landing.paired && prefs.getBoolean("autoConnect",true)
                 && !isInMultiWindowMode() && !getSystemService(KeyguardManager.class).isDeviceLocked()){
             landing.connect();
         }
+    }
+    @Override protected void onSaveInstanceState(Bundle state){
+        super.onSaveInstanceState(state);
+        state.putBoolean("scanning",scanning);
+    }
+    @Override protected void onResume(){super.onResume();scanning=false;}
+    void scan(){
+        if(link!=null||scanning)return;
+        scanning=true;
+        startActivityForResult(new Intent(this,Scanner.class),61);
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=61||result!=RESULT_OK||data==null||link!=null)return;
+        String code=data.getStringExtra("code"),addresses=data.getStringExtra("addresses");
+        if(landing.paired){
+            String id=prefs.getString("id","");
+            if(!code.startsWith(id)){
+                landing.status.setText("这不是已绑定的电脑。如需切换，请先选择「更换电脑」。");return;
+            }
+            code=id;
+        }else if(code.length()!=32){
+            landing.status.setText("此码仅供已绑定设备使用，请在电脑端添加设备。");return;
+        }
+        link=new Link(this,addresses,code);
+        link.scanned=true;
+        landing.waiting("正在通过 IPv6 验证电脑身份");link.start();
     }
     void home(String message){
         WindowManager.LayoutParams attrs=getWindow().getAttributes();
@@ -60,6 +89,17 @@ public class Main extends Activity {
             .setPositiveButton("清除",(d,i)->{prefs.edit().clear().apply();finishLink("");})
             .setNegativeButton("取消",null).show();
     }
+    void copyText(String label,String value){
+        if(value.isEmpty()){Toast.makeText(this,"暂无可复制的"+label,Toast.LENGTH_SHORT).show();return;}
+        ClipData clip=ClipData.newPlainText(label,value);
+        if(android.os.Build.VERSION.SDK_INT>=33){
+            android.os.PersistableBundle extras=new android.os.PersistableBundle();
+            extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE,true);
+            clip.getDescription().setExtras(extras);
+        }
+        getSystemService(ClipboardManager.class).setPrimaryClip(clip);
+        if(android.os.Build.VERSION.SDK_INT<33)Toast.makeText(this,label+"已复制",Toast.LENGTH_SHORT).show();
+    }
     void reverse(){
         if(link!=null)return;
         android.net.ConnectivityManager cm=getSystemService(android.net.ConnectivityManager.class);
@@ -73,6 +113,7 @@ public class Main extends Activity {
                 String ip=addr.getHostAddress();
                 new AlertDialog.Builder(this).setTitle("等待电脑反向连接")
                     .setMessage("请在 Windows 遥境保存以下手机地址。地址变更后需重新填写。连接将使用移动流量。\n\n"+ip)
+                    .setNeutralButton("复制地址",(d,i)->copyText("手机 IPv6",ip))
                     .setPositiveButton("等待连接",(d,i)->{
                         link=new Link(this,ip,prefs.getString("id",""));
                         link.reverse=true;landing.waiting("等待已绑定电脑连接，最长 35 秒");link.start();

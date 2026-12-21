@@ -14,7 +14,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using System.Linq;
 
-[assembly:System.Reflection.AssemblyVersion("0.5.6.0")]
+[assembly:System.Reflection.AssemblyVersion("0.6.1.0")]
 class Host : Form {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"YaoJing");
@@ -28,7 +28,25 @@ class Host : Form {
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool LockWorkStation();
     readonly NotifyIcon tray = new NotifyIcon();
     readonly Label state = new Label();
-    readonly TextBox addresses = new TextBox(), code = new TextBox();
+    readonly ListBox addresses=new ListBox();
+    readonly TextBox code=new TextBox();
+    readonly Button copyAddress=new Button(),copyCode=new Button();
+    sealed class AddressRow{
+        public string Ip,Adapter;
+        public override string ToString(){return Ip+"   "+Adapter;}
+    }
+    void CopyText(string text,string label){
+        if(String.IsNullOrWhiteSpace(text))return;
+        try {
+            var data=new DataObject();
+            data.SetText(text,TextDataFormat.UnicodeText);
+            data.SetData("ExcludeClipboardContentFromMonitorProcessing",new MemoryStream(new byte[4]));
+            Clipboard.SetDataObject(data,true,4,40);
+            state.Text=label+"已复制";
+        } catch(System.Runtime.InteropServices.ExternalException){
+            MessageBox.Show(this,"剪贴板正在使用，请稍后重试。");
+        }
+    }
     readonly object gate = new object();
     readonly Semaphore slots = new Semaphore(5,5);
     readonly TcpListener listener = new TcpListener(IPAddress.IPv6Any, 39861);
@@ -36,7 +54,9 @@ class Host : Form {
     static readonly string[] Devices={Device,Path.Combine(Dir,"tablet")};
     static readonly string[] Labels={"手机","平板"};
     readonly TcpClient[] current=new TcpClient[Devices.Length];
-    readonly Button pairButton=new Button();
+    readonly Button pairButton=new Button(),scanButton=new Button();
+    Form qrWindow;
+    string qrPin;
     readonly TextBox mobile=new TextBox();
     volatile bool paused;
     string pin;
@@ -71,10 +91,50 @@ class Host : Form {
             code.Text=Hash(cert.RawData).Substring(0,24)+pin;
         }
     }
+    static Bitmap RenderQr(string value) {
+        using(var generator=new QRCoder.QRCodeGenerator())
+        using(var data=generator.CreateQrCode(value,QRCoder.QRCodeGenerator.ECCLevel.M))
+        using(var qr=new QRCoder.QRCode(data))
+            return qr.GetGraphic(384/data.ModuleMatrix.Count);
+    }
+    void ShowQr(){
+        if(qrWindow!=null){qrWindow.Activate();return;}
+        string ips=string.Join(",",LocalAddresses().Where(ip=>ip.AddressFamily==AddressFamily.InterNetworkV6).Take(8));
+        if(ips.Length==0){MessageBox.Show(this,"未找到可用的 IPv6 地址。请检查电脑网络，或手动输入 IPv4 连接。","遥境");return;}
+        lock(gate){
+            if(paused||Connected())return;
+            Pair();
+            RefreshState();
+            qrPin=pin;
+        }
+        string text="YJ1|"+Hash(cert.RawData).Substring(0,24)+qrPin+"|"+ips;
+        Bitmap image;
+        try{image=RenderQr(text);}
+        catch(Exception){lock(gate)pin=null;RefreshState();MessageBox.Show(this,"二维码生成失败，请使用手动配对。");return;}
+        var form=new Form{Text="遥境   /   IPv6 扫码连接",BackColor=Color.White,ForeColor=ForeColor,
+            Font=Font,ClientSize=new Size(424,476),StartPosition=FormStartPosition.Manual,
+            FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false};
+        var title=new Label{Text=qrPin==null?"仅限已绑定设备 · IPv6 直连":"扫码配对 · 5 分钟内有效",TextAlign=ContentAlignment.MiddleCenter};
+        title.SetBounds(0,6,424,40);form.Controls.Add(title);
+        var box=new PictureBox{Image=image,SizeMode=PictureBoxSizeMode.CenterImage};
+        box.SetBounds(20,46,384,384);form.Controls.Add(box);
+        var note=new Label{Text="用自己的遥境扫码，请勿分享此码",TextAlign=ContentAlignment.MiddleCenter};
+        note.SetBounds(0,430,424,40);form.Controls.Add(note);
+        form.FormClosed+=delegate{
+            image.Dispose();qrWindow=null;
+            lock(gate){if(pin==qrPin){pin=null;code.Clear();}qrPin=null;}
+        };
+        form.Location=new Point(Left+(Width-form.Width)/2,Top+(Height-form.Height)/2);
+        qrWindow=form;
+        form.Show(this);
+    }
     void RefreshState() {
         lock(gate) {
             bool connected=current.Any(c=>c!=null);
             bool full=Devices.All(File.Exists);
+            scanButton.Enabled=!paused&&!connected;
+            if(qrWindow!=null&&(!scanButton.Enabled||qrPin!=pin||
+                    (qrPin!=null&&(DateTime.UtcNow>until||tries<=0||full))))qrWindow.Close();
             pairButton.Enabled=!paused && !full && !connected;
             pairButton.Text=full?"设备已满":Devices.Any(File.Exists)?"添加设备":"生成配对码";
             if(DateTime.UtcNow>until || tries<=0 || !pairButton.Enabled)pin=null;
@@ -150,18 +210,30 @@ class Host : Form {
             BeginInvoke((Action)delegate{LockWorkStation();Disconnect();});
         });
         Application.ApplicationExit+=delegate{privacy.Dispose();};
-        Text="遥境   /   Windows  0.5.6";
+        Text="遥境   /   Windows  0.6.1";
         Font=new Font("Microsoft YaHei UI",10);
         BackColor=Color.White; ForeColor=Color.FromArgb(16,58,73);
         ClientSize=new Size(510,638); FormBorderStyle=FormBorderStyle.FixedSingle;
         MaximizeBox=false; StartPosition=FormStartPosition.CenterScreen;
         Add(state,"",20,460,38).Font=new Font(Font.FontFamily,14,FontStyle.Bold);
-        Add(new Label(),"电脑地址   ·   同一网络优先填写 IPv6",66,462,24);
-        addresses.TabStop=false; addresses.Multiline=true; addresses.ReadOnly=true; addresses.ScrollBars=ScrollBars.Vertical;
+        Add(new Label(),"电脑地址   ·   选中一行后复制",64,308,26);
+        Add(copyAddress,"复制地址",54,145,36,339).Click+=delegate{
+            var row=addresses.SelectedItem as AddressRow;
+            if(row!=null)CopyText(row.Ip,"地址");
+        };
+        addresses.IntegralHeight=false;addresses.HorizontalScrollbar=true;
+        addresses.Font=new Font("Consolas",10);
+        addresses.SelectedIndexChanged+=delegate{copyAddress.Enabled=addresses.SelectedIndex>=0;};
         Add(addresses,"",94,460,82);
-        Add(new Label(),"首次配对   ·   仅在自己的手机或平板上输入完整代码",191,460,25);
-        code.TabStop=false; code.ReadOnly=true; code.Font=new Font("Consolas",12);
-        Add(code,"",220,460,32);
+        Add(new Label(),"手动配对码   ·   仅供本人使用",191,302,25);
+        Add(scanButton,"扫码连接",180,145,38,339).Click+=delegate{ShowQr();};
+        code.TabStop=false; code.ReadOnly=true; code.Font=new Font("Consolas",11);
+        Add(code,"",227,305,32);
+        copyCode.Enabled=false;
+        code.TextChanged+=delegate{copyCode.Enabled=code.Text.Length==32;};
+        Add(copyCode,"复制配对码",222,145,38,339).Click+=delegate{
+            RefreshState();if(copyCode.Enabled)CopyText(code.Text,"配对码");
+        };
         Add(pairButton,"生成配对码",267,145,38).Click+=delegate { Pair(); RefreshState(); };
         var pause=Add(new Button(),"暂停连接",267,145,38,181);
         pause.Click+=delegate { paused=!paused; pause.Text=paused?"恢复连接":"暂停连接"; Disconnect(); };
@@ -187,7 +259,8 @@ class Host : Form {
         Add(new Label(),"关闭窗口后仍在托盘运行。右键托盘图标可退出。\n请保持电脑唤醒并解锁，勿向他人展示配对码。",368,464,58);
         Add(new Label(),"反向 IPv6 · 手机移动网络地址（清空并保存可关闭）",424,465,25);
         destination=File.Exists(Target)?File.ReadAllText(Target):null;
-        Add(mobile,destination??"",457,367,34);
+        Add(mobile,destination??"",457,274,34);
+        Add(new Button(),"复制",451,83,40,307).Click+=delegate{CopyText(mobile.Text.Trim(),"手机地址");};
         Add(new Button(),"保存",451,84,40,401).Click+=delegate {
             string s=mobile.Text.Trim();
             IPAddress ip;
@@ -218,36 +291,46 @@ class Host : Form {
         tray.ContextMenu.MenuItems.Add("退出",delegate { Application.Exit(); });
         tray.DoubleClick+=delegate { ShowHost(); };
         FormClosing+=delegate(object s,FormClosingEventArgs e) {
-            if(e.CloseReason==CloseReason.UserClosing){ e.Cancel=true; lock(gate) pin=null; code.Clear(); Hide(); }
+            if(e.CloseReason==CloseReason.UserClosing){ e.Cancel=true; lock(gate) pin=null; if(qrWindow!=null)qrWindow.Close();code.Clear(); Hide(); }
             else { paused=true; Disconnect(); tray.Dispose(); }
         };
         var timer=new System.Windows.Forms.Timer { Interval=1000 };
         timer.Tick+=delegate { RefreshState(); UpdateCover(); };
         timer.Start();
         Action list=delegate {
-            addresses.Lines=NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==OperationalStatus.Up && !n.Description.ToLowerInvariant().Contains("vmware") &&
+            var previous=addresses.SelectedItem as AddressRow;
+            var rows=NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==OperationalStatus.Up && !n.Description.ToLowerInvariant().Contains("vmware") &&
                 (n.NetworkInterfaceType==NetworkInterfaceType.Wireless80211 || n.NetworkInterfaceType==NetworkInterfaceType.Ethernet))
                 .OrderByDescending(n=>n.Name=="WLAN" || n.NetworkInterfaceType==NetworkInterfaceType.Wireless80211)
-                .SelectMany(n=>n.GetIPProperties().UnicastAddresses.Where(a=>!a.Address.IsIPv6LinkLocal && !a.Address.ToString().StartsWith("169.254.")).OrderBy(a=>a.Address.AddressFamily).Select(a=>n.Name+"   "+a.Address)).ToArray();
+                .SelectMany(n=>n.GetIPProperties().UnicastAddresses.Where(a=>!a.Address.IsIPv6LinkLocal && !a.Address.ToString().StartsWith("169.254."))
+                    .OrderByDescending(a=>a.Address.AddressFamily==AddressFamily.InterNetworkV6 && (a.Address.GetAddressBytes()[0]&224)==32)
+                    .Select(a=>new AddressRow{Ip=a.Address.ToString(),Adapter=n.Name})).ToArray();
+            addresses.Items.Clear();addresses.Items.AddRange(rows);
+            addresses.SelectedItem=rows.FirstOrDefault(r=>previous!=null&&r.Ip==previous.Ip)??rows.FirstOrDefault();
+            copyAddress.Enabled=addresses.SelectedIndex>=0;
         };
         list();
-        NetworkChange.NetworkAddressChanged+=delegate { if(IsHandleCreated) BeginInvoke(list); };
+        NetworkChange.NetworkAddressChanged+=delegate { if(IsHandleCreated) BeginInvoke((Action)delegate{
+            list();if(qrWindow!=null)qrWindow.Close();
+        }); };
         RefreshState(); UpdateCover(); tray.Visible=true;
         listener.Server.DualMode=true; listener.Server.ExclusiveAddressUse=true; listener.Start();
         new Thread(Accept){IsBackground=true}.Start();
         new Thread(Discover){IsBackground=true}.Start();
         new Thread(Reverse){IsBackground=true}.Start();
     }
-    static byte[] Candidates(){
-        var ips=NetworkInterface.GetAllNetworkInterfaces()
+    static System.Collections.Generic.IEnumerable<IPAddress> LocalAddresses(){
+        return NetworkInterface.GetAllNetworkInterfaces()
             .Where(n=>n.OperationalStatus==OperationalStatus.Up &&
                 (n.NetworkInterfaceType==NetworkInterfaceType.Wireless80211 ||
                 (n.NetworkInterfaceType==NetworkInterfaceType.Ethernet && n.GetIPProperties().GatewayAddresses.Count>0)))
             .OrderByDescending(n=>n.NetworkInterfaceType==NetworkInterfaceType.Wireless80211)
             .SelectMany(n=>n.GetIPProperties().UnicastAddresses.Select(a=>a.Address))
             .Where(ip=>ip.AddressFamily==AddressFamily.InterNetwork || (ip.GetAddressBytes()[0]&224)==32)
-            .Distinct().Take(8);
-        return Encoding.ASCII.GetBytes(string.Join(",",ips));
+            .Distinct();
+    }
+    static byte[] Candidates(){
+        return Encoding.ASCII.GetBytes(string.Join(",",LocalAddresses().Take(8)));
     }
     // A paired phone can request fresh addresses. No reusable credential on the LAN.
     void Discover(){
@@ -348,6 +431,13 @@ class Host : Form {
         }
     }
     [STAThread] static void Main(string[] args) {
+        AppDomain.CurrentDomain.AssemblyResolve+=delegate(object sender,ResolveEventArgs e){
+            if(new System.Reflection.AssemblyName(e.Name).Name!="QRCoder")return null;
+            using(var stream=typeof(Host).Assembly.GetManifestResourceStream("QRCoder.dll"))
+            using(var data=new MemoryStream()){
+                stream.CopyTo(data);return System.Reflection.Assembly.Load(data.ToArray());
+            }
+        };
         bool first;
         using(var mutex=new Mutex(true,@"Local\YaoJing.Office",out first)) {
             var open=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\YaoJing.Show"); if(!first){open.Set();return;}
