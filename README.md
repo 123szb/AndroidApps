@@ -13,7 +13,7 @@
 | 双途 | [ShuangTu](./ShuangTu/README.md) | [双途 1.2](./ShuangTu/双途-1.2.apk) | 在 Wi-Fi 和蜂窝网络之间按连接选路 |
 | 流影 | [LiuYing](./LiuYing/README.md) | [流影 0.1.1](./LiuYing/流影-0.1.1.apk) | 游戏和视频补帧实验版、悬浮帧率监测 |
 | 遥境 | [YaoJing](./YaoJing/README.md) | [遥境 0.6.1](./YaoJing/遥境-0.6.1.apk) | 扫码直连 IPv6、手动复制地址与配对码、手机和平板双设备控制，配套 [Windows 0.6.1](./YaoJing/Windows/YaoJing-0.6.1.exe) |
-| 静域 | [JingYu](./JingYu/README.md) | [静域 0.1](./JingYu/静域-0.1.apk) | 环境频谱、无声反相预测实验、离耳声学回环测量 |
+| 静域 | [JingYu](./JingYu/README.md) | [静域 0.2](./JingYu/静域-0.2.apk) | 低频反相试听、离耳对照验证、环境频谱与无声模拟 |
 
 ## 应用内更新
 

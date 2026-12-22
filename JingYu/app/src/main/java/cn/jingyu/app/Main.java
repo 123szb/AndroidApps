@@ -97,10 +97,15 @@ public final class Main extends Activity {
         scroll.addView(page);
         LinearLayout top=box(page,true,0);
         label(top,"静域",27,INK,true,0);
-        flex(label(top,"   0.1",13,SUB,false,3));
+        flex(label(top,"   0.2",13,SUB,false,3));
         Updates.add(this,top,TEAL);
         device=label(page,"",16,INK,true,6);
         ports=label(page,"",12,SUB,false,3);
+        LinearLayout launch=box(page,true,12);
+        button(launch,"主动降噪实验    ·    进入试听  ›",true,v->{
+            stop();
+            startActivity(new android.content.Intent(this,TrialActivity.class));
+        });
         LinearLayout visual=card(page,DARK);
         LinearLayout title=box(visual,true,0);
         source=flex(label(title,"环境频谱  ·  待采集",13,SOFT,false,0));
