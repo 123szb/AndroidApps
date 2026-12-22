@@ -1,0 +1,28 @@
+plugins { id 'com.android.application' }
+android {
+    namespace = 'cn.jingyu.app'
+    compileSdk = 36
+    defaultConfig {
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = '0.1'
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    sourceSets.main.java.srcDir rootProject.file('../shared/updater')
+    def keys = new File(System.getProperty('user.home'), '.android/jingyu')
+    if (new File(keys, 'release.password').isFile()) {
+        signingConfigs {
+            release {
+                storeFile = new File(keys, 'release.p12')
+                storePassword = new File(keys, 'release.password').text.trim()
+                keyAlias = 'jingyu'
+                keyPassword = storePassword
+            }
+        }
+        buildTypes.release.signingConfig = signingConfigs.release
+    }
+}
