@@ -23,6 +23,7 @@ public final class Main extends Activity {
     private Experiment experiment;
     private AcousticProbe probe;
     private SpectrumView chart;
+    private LinearLayout findings;
     private TextView device,ports,source,clock,peak,level,summary,record,demo,measure,feedback,report;
     private final TextView[] scores=new TextView[6];
     private int pending;
@@ -97,12 +98,12 @@ public final class Main extends Activity {
         scroll.addView(page);
         LinearLayout top=box(page,true,0);
         label(top,"静域",27,INK,true,0);
-        flex(label(top,"   0.2",13,SUB,false,3));
+        flex(label(top,"   0.3",13,SUB,false,3));
         Updates.add(this,top,TEAL);
         device=label(page,"",16,INK,true,6);
         ports=label(page,"",12,SUB,false,3);
         LinearLayout launch=box(page,true,12);
-        button(launch,"主动降噪实验    ·    进入试听  ›",true,v->{
+        button(launch,"主动降噪实验    ·    进入试听  ›",false,v->{
             stop();
             startActivity(new android.content.Intent(this,TrialActivity.class));
         });
@@ -123,12 +124,14 @@ public final class Main extends Activity {
             if (experiment!=null) stop(); else permission(MIC);
         });
         buttons.addView(new Space(this),dp(10),1);
-        demo=button(buttons,"无声模拟",false,v->start(true));
-        label(page,"仅在本机分析，不保存录音。离开页面即停止。",12,SUB,false,7);
+        demo=button(buttons,"多场景模拟",false,v->start(true));
+        label(page,"自动分段对比。仅在本机分析，不保存录音，离开即停。",12,SUB,false,7);
+        findings=card(page,WHITE);
+        findings.setVisibility(View.GONE);
 
         LinearLayout prediction=card(page,WHITE);
         LinearLayout heading=box(prediction,true,0);
-        flex(label(heading,"反相预测实验",17,INK,true,0));
+        flex(label(heading,"单主音预测",17,INK,true,0));
         TextView detail=label(heading,"原理与限制",13,TEAL,true,0);
         detail.setMinHeight(dp(35)); detail.setGravity(Gravity.CENTER);
         detail.setOnClickListener(v->explain());
@@ -194,7 +197,7 @@ public final class Main extends Activity {
     public void onRequestPermissionsResult(int code,String[] names,int[] results) {
         super.onRequestPermissionsResult(code,names,results);
         if (results.length==0 || results[0]!=PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(this,"未授权麦克风，仍可使用无声模拟。可在系统应用设置中授权。",Toast.LENGTH_LONG).show();
+            Toast.makeText(this,"未授权麦克风，仍可使用多场景模拟。可在系统应用设置中授权。",Toast.LENGTH_LONG).show();
         } else {
             pending=code;
             if (hasWindowFocus()) resumeRequest();
@@ -239,6 +242,8 @@ public final class Main extends Activity {
         experiment=current;
         controls();
         chart.update(null);
+        findings.setVisibility(View.GONE);
+        findings.removeAllViews();
         report.setVisibility(View.GONE);
         peak.setText("— Hz"); level.setText("— dBFS");
         summary.setText("正在寻找持续半秒以上的稳定主音…");
@@ -248,16 +253,90 @@ public final class Main extends Activity {
         worker.execute(()->{
             String result=current.run(simulated,s->runOnUiThread(()->{
                 if (experiment==current) render(s,simulated);
+            }),()->runOnUiThread(()->{
+                if (experiment==current) source.setText("采样结束，正在分段对比…");
             }));
             runOnUiThread(()->{
                 if (experiment!=current) return;
                 experiment=null; controls(); source.setText(result);
+                if (current.scenes!=null) breakdown(current.scenes,simulated);
                 if (current.report!=null) {
                     report.setText(current.report);
                     report.setVisibility(View.VISIBLE);
                 }
             });
         });
+    }
+
+    private static final int[] COLORS={0xff637a73,TEAL,0xff355a9a,0xff80569a,0xffac4921};
+
+    private void breakdown(SceneReport r,boolean demoInput) {
+        findings.setVisibility(View.VISIBLE);
+        label(findings,demoInput?"合成信号  ·  分段对比":"实际环境  ·  分段对比",18,INK,true,0);
+        label(findings,"前 2 秒预热，比较后 8 秒。全程没有向耳机发声。",12,SUB,false,5);
+        label(findings,String.format(Locale.CHINA,"录音处理前后    %.1f → %.1f dBFS",r.all.before(),r.all.after()),15,INK,true,11);
+        label(findings,"录音列为事后滤波和短峰压低。预测列为提前 150 ms 计算反相波形的模拟结果。",13,SUB,false,4);
+        View strip=new View(this) {
+            final android.graphics.Paint paint=new android.graphics.Paint();
+            @Override protected void onDraw(android.graphics.Canvas canvas) {
+                float unit=getWidth()/160f;
+                for (int i=0;i<160;i++) {
+                    int k=i+SceneReport.WARM;
+                    paint.setColor(COLORS[r.kind[k]]);
+                    float h=(float)Math.max(0.06,Math.min(1,(r.level[k]+90)/90));
+                    canvas.drawRect(i*unit,(1-h)*getHeight(),(i+1)*unit,getHeight(),paint);
+                }
+            }
+        };
+        strip.setContentDescription("后八秒的录音电平，颜色对应下方声音类别");
+        findings.addView(strip,params(-1,dp(58),4));
+        LinearLayout marks=box(findings,true,1);
+        flex(label(marks,"2 s",11,SUB,false,0));
+        label(marks,"10 s",11,SUB,false,0);
+        line("声音类型","时长","录音","预测",SUB,true);
+        for (int i=0;i<r.groups.length;i++) {
+            SceneReport.Group g=r.groups[i];
+            if (g.frames!=0)
+                line(SceneReport.NAMES[i],fmt("%.2f s",g.frames*0.05),delta(g,false),delta(g,true),COLORS[i],false);
+        }
+        line("全部","8.00 s",delta(r.all,false),delta(r.all,true),INK,false);
+        label(findings,"单位 dB。正值减弱，负值放大，横线表示未参与或无有效信号。录音变小不等于耳内更安静。",12,SUB,false,8);
+        SceneReport.Group burst=r.groups[SceneReport.BURST];
+        if (r.events>0) label(findings,String.format(Locale.CHINA,
+                "短促声共 %d 段，录音峰值 %.1f → %.1f dBFS。",r.events,
+                SceneReport.db(burst.maxBefore*burst.maxBefore),SceneReport.db(burst.maxAfter*burst.maxAfter)),13,INK,false,8);
+        if (r.clipped>0) label(findings,"检测到接近削波的采样，部分峰值可能失真。",13,COLORS[4],true,8);
+        label(findings,"多频反相预测  ·  40–400 Hz",16,INK,true,17);
+        line("提前量","参与率","主频 Hz","变化 dB",SUB,true);
+        for (int i=0;i<r.predictions.length;i++) {
+            BandPredictor.Result p=r.predictions[i];
+            boolean has=p.coverage>0;
+            line(SceneReport.DELAYS[i]+" ms",fmt("%.1f%%",p.coverage*100),
+                    has?fmt("%.1f",p.peakHz):"—",has?change(p.beforeDb-p.afterDb):"—",INK,false);
+        }
+        String message=r.all.used==0?"150 ms 下未找到可预测的稳定低频，保持原信号。":
+                String.format(Locale.CHINA,"150 ms 下有 %.2f 秒被放大超过 1 dB，已计入总体结果。",r.all.added*0.05);
+        label(findings,message,13,r.all.added>0?COLORS[4]:SUB,false,10);
+        label(findings,"类型按每 50 ms 的电平、起伏和音调稳定性估计，无法判断具体声源。提前量为假设值，未测得蓝牙延迟。",12,SUB,false,6);
+    }
+
+    private String delta(SceneReport.Group g,boolean prediction) {
+        if (prediction && g.used==0) return "—";
+        if (g.original==0) return (prediction?g.residual:g.processed)>0?"新增":"—";
+        return change(g.gain(prediction));
+    }
+
+    private String change(double v) {
+        return Math.abs(v)<0.005?"≈0":fmt("%+.2f",v);
+    }
+
+    private void line(String a,String b,String c,String d,int color,boolean heading) {
+        LinearLayout row=box(findings,true,heading?10:6);
+        flex(label(row,a,13,color,true,0));
+        for (String value:new String[]{b,c,d}) {
+            TextView t=flex(label(row,value,13,heading?SUB:value.startsWith("-")?COLORS[4]:INK,false,0));
+            t.setGravity(Gravity.END);
+        }
     }
 
     private void render(Experiment.Snapshot s,boolean simulated) {

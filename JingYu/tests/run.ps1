@@ -5,8 +5,8 @@ $classes = Join-Path $root 'build/signal-tests'
 New-Item -ItemType Directory -Force $classes | Out-Null
 $jdk = Join-Path $env:JAVA_HOME 'bin'
 $android = Join-Path $env:ANDROID_HOME 'platforms/android-36/android.jar'
-$tests = @('SpectrumAnalyzerTest','ForecastTest','ProbeSignalTest','ToneTrialTest')
-$files = @('SpectrumAnalyzer','Forecast','AcousticProbe','ToneTrial') | ForEach-Object { "$source/$_.java" }
+$tests = @('SpectrumAnalyzerTest','ForecastTest','ProbeSignalTest','ToneTrialTest','BackgroundFilterTest','BandPredictorTest','SceneReportTest')
+$files = @('SpectrumAnalyzer','Forecast','AcousticProbe','ToneTrial','BackgroundFilter','BandPredictor','SceneReport') | ForEach-Object { "$source/$_.java" }
 $files += $tests | ForEach-Object { "$PSScriptRoot/$_.java" }
 & "$jdk/javac" -encoding UTF-8 -d $classes -cp $android $files
 if ($LASTEXITCODE) { throw 'Compilation failed' }

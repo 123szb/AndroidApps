@@ -36,9 +36,11 @@ final class Experiment {
 
     // Permission is requested by Main before entering the real-input branch.
     String report;
+    SceneReport scenes;
     @SuppressLint("MissingPermission")
-    String run(boolean demo, Consumer<Snapshot> show) {
+    String run(boolean demo, Consumer<Snapshot> show, Runnable analyzing) {
         AudioRecord mic=null;
+        short[] take=new short[10*RATE];
         try {
             if (!demo) {
                 if (audio.getMode()!=AudioManager.MODE_NORMAL) return "通话或语音聊天中，暂不采集";
@@ -65,7 +67,15 @@ final class Experiment {
                     for (int i=0; i<HOP; i++) {
                         double t=(n+i)/(double)RATE;
                         double w=2*Math.PI*180*t;
-                        pcm[i]=(short)(2500*Math.sin(w)+850*Math.cos(2*w)+350*random.nextGaussian());
+                        double noise=random.nextGaussian();
+                        double v;
+                        if (t<3.5) v=1500*Math.sin(w)+350*Math.cos(2*w)+20*noise;
+                        else if (t<5.5) v=180*noise;
+                        else if (t<7.5) v=(280+240*Math.sin(3*Math.PI*t))*noise;
+                        else if (t>8.04 && t<8.1) v=850*noise;
+                        else if (t>8.85 && t<8.98) v=340*noise;
+                        else v=4*noise;
+                        pcm[i]=(short)Math.round(v);
                     }
                     long wait=start+(n+HOP)*1000L/RATE-SystemClock.elapsedRealtime();
                     if (wait>0) SystemClock.sleep(wait);
@@ -87,6 +97,7 @@ final class Experiment {
                     if (silent>RATE) return "仅收到静音，请检查麦克风开关或其他应用占用";
                     if (SystemClock.elapsedRealtime()-start>11000) return "采集超时，已停止";
                 }
+                System.arraycopy(pcm,0,take,n,Math.min(HOP,take.length-n));
                 SpectrumAnalyzer.Frame frame=spectrum.push(pcm,HOP);
                 model.push(pcm,frame);
                 if (frame!=null) {
@@ -97,16 +108,23 @@ final class Experiment {
                     show.accept(new Snapshot(frame,model,n+HOP));
             }
             if (!stopped && frames>0) {
+                if (mic!=null) {
+                    mic.release();
+                    mic=null;
+                }
+                analyzing.run();
+                scenes=SceneReport.analyze(take,()->stopped);
                 Arrays.sort(levels,0,frames);
                 report=String.format(Locale.CHINA,
                         "%s平均电平 %.1f dBFS，90%% 与 10%% 分位差 %.1f dB。图中保留最后一帧。",
                         demo?"合成信号":"本次采集",10*Math.log10(energy/frames),
                         levels[frames*9/10]-levels[frames/10]);
             }
-            return demo ? "模拟完成  ·  180 Hz 与谐波、白噪声" : "采集完成  ·  手机内置麦克风  /  48 kHz";
+            return demo ? "模拟完成  ·  混合场景" : "采集完成  ·  手机内置麦克风  /  48 kHz";
         } catch (RuntimeException e) {
-            return "采集失败，请检查麦克风权限与设备占用";
+            return mic==null ? "本次分析未完成，请重试" : "采集失败，请检查麦克风权限与设备占用";
         } finally {
+            Arrays.fill(take,(short)0);
             if (mic!=null) mic.release();
         }
     }
