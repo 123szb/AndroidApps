@@ -38,6 +38,39 @@ public final class SkipService extends AccessibilityService {
         if (vision!=null) vision.cancel();
     }
 
+    private static final String MOVIE="com.dsdyC100000V260127.T150302";
+    private long nextPanelCheck;
+    private boolean panelPending;
+    private final Runnable inspectPanel = () -> {
+        panelPending=false;
+        if(!connected || !prefs.getBoolean("enabled",false) || !prefs.getBoolean("app."+MOVIE,false) ||
+                !prefs.getBoolean("late",false)) return;
+        long start=SystemClock.uptimeMillis();
+        nextPanelCheck=start+450;
+        AccessibilityNodeInfo root=getRootInActiveWindow();
+        if(root==null || !MOVIE.equals(String.valueOf(root.getPackageName()))) return;
+        java.util.List<AccessibilityNodeInfo> images=root.findAccessibilityNodeInfosByViewId(MOVIE+":id/pause_img");
+        Log.d("QingSkip","panel images="+images.size()+" foreground="+MOVIE.equals(foreground));
+        for(AccessibilityNodeInfo image:images){
+            Rect area=bounds(image);
+            if(!image.isVisibleToUser() || area.isEmpty() || !bounds(root).contains(area)) continue;
+            for(AccessibilityNodeInfo close:root.findAccessibilityNodeInfosByViewId(MOVIE+":id/pause_close")){
+                Rect r=bounds(close);
+                if(!close.isVisibleToUser() || !close.isEnabled() || !close.isClickable() ||
+                        !area.contains(r) || r.isEmpty() || r.width()>area.width()*.25 ||
+                        r.height()>area.height()*.32 || r.centerX()<area.left+.7*area.width() ||
+                        r.centerY()>area.top+.32*area.height()) continue;
+                Log.d("QingSkip","panel target present");
+                if(close.refresh() && r.equals(bounds(close)) &&
+                        close.performAction(AccessibilityNodeInfo.ACTION_CLICK)){
+                    nextPanelCheck=start+1200;
+                    recordClick("pause-close",SystemClock.uptimeMillis()-start);
+                    return;
+                }
+            }
+        }
+    };
+
     private long nextVideoCheck;
     private boolean pendingVideo;
     private final Runnable videoCheck = () -> {
@@ -57,6 +90,9 @@ public final class SkipService extends AccessibilityService {
     }
 
     private void stopVideo() {
+        handler.removeCallbacks(inspectPanel);
+        panelPending=false;
+        nextPanelCheck=0;
         handler.removeCallbacks(videoCheck);
         pendingVideo = false;
         nextVideoCheck = 0;
@@ -111,6 +147,19 @@ public final class SkipService extends AccessibilityService {
                 type==AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED)) startupUntil=0;
         if (window) lastWindow = e.getWindowId();
         if (window && changed) stopVideo();
+        if(MOVIE.equals(pkg) && prefs.getBoolean("late",false) &&
+                prefs.getBoolean("enabled",false) && prefs.getBoolean("app."+pkg,false)){
+            if(type==AccessibilityEvent.TYPE_VIEW_CLICKED || window){
+                Log.d("QingSkip","panel event="+type);
+                handler.removeCallbacks(inspectPanel);
+                panelPending=true;
+                handler.postDelayed(inspectPanel,220);
+                handler.postDelayed(inspectPanel,1050);
+            } else if(type==AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED && !panelPending){
+                panelPending=true;
+                handler.postAtTime(inspectPanel,Math.max(now+60,nextPanelCheck));
+            }
+        }
         if (BiliCountdown.PACKAGE.equals(pkg) && (window || (!changed &&
                 (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
                  type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED))) && !pendingVideo &&
@@ -227,10 +276,58 @@ public final class SkipService extends AccessibilityService {
         if(!dispatchGesture(gesture,null,null)) return false;
         return recordClick("ctrip",SystemClock.uptimeMillis()-lastScan);
     }
+    static boolean explicitAd(CharSequence label) {
+        if(label==null || label.length()>32) return false;
+        String s=label.toString().replaceAll("[\\s\\p{Z}]+","");
+        return s.matches("(?i)(?:\\d{1,2}(?:秒|s)?[|·]?)?(?:点击)?(?:跳过广告|skipads?)(?:[|·]?\\d{1,2}(?:秒|s)?)?")
+                || s.matches("(?i)\\d{1,2}(?:秒|s)[|·]?点击跳过|点击跳过[|·]?\\d{1,2}(?:秒|s)");
+    }
+
+    private static boolean compact(Rect frame,Rect b) {
+        return !b.isEmpty() && frame.contains(b) && b.width()<=frame.width()*.58 &&
+                b.height()<=frame.height()*.16;
+    }
+
+    private boolean explicitSkip(AccessibilityNodeInfo n,Rect frame){
+        if(!explicitAd(n.getText()) && !explicitAd(n.getContentDescription())) return false;
+        AccessibilityNodeInfo t=n;
+        for(int i=0;i<3 && t!=null && compact(frame,bounds(t));i++){
+            if(t.isClickable()) return click(t,frame,"explicit");
+            t=t.getParent();
+            if(t!=null && t.getChildCount()>1) break;
+        }
+        return false;
+    }
+
+    // The advertising image and its close icon can both be clickable. Require a
+    // dedicated close action in the same small container as the visible ad label.
+    private boolean closeAdPanel(AccessibilityNodeInfo root,Rect frame){
+        for(AccessibilityNodeInfo label:root.findAccessibilityNodeInfosByText("广告")){
+            if(!label.isVisibleToUser() || !"广告".equals(String.valueOf(label.getText()).trim())) continue;
+            AccessibilityNodeInfo box=label.getParent();
+            if(box==null || box.isScrollable() || box.getChildCount()>8) continue;
+            Rect area=bounds(box);
+            if(area.isEmpty() || area.height()>frame.height()*.85 || !frame.contains(area)) continue;
+            for(int i=0;i<box.getChildCount();i++){
+                AccessibilityNodeInfo t=box.getChild(i);
+                if(t==null || t.isEditable() || !t.isClickable()) continue;
+                String id=String.valueOf(t.getViewIdResourceName());
+                if(!id.matches("(?i).*/(?:iv_|btn_)?(?:pause|pause_ad|ad|advert|popup_ad)_close(?:_btn|_iv)?") &&
+                        !"关闭广告".equals(String.valueOf(t.getContentDescription()))) continue;
+                Rect r=bounds(t);
+                if(area.contains(r) && r.width()<=area.width()*.25 && r.height()<=area.height()*.32 &&
+                        r.centerX()>area.left+.70*area.width() && r.centerY()<area.top+.32*area.height() &&
+                        click(t,frame,"ad-panel")) return true;
+            }
+        }
+        return false;
+    }
+
     private boolean click(AccessibilityNodeInfo target, Rect frame, String rule) {
         if (target == null || !target.isClickable() || !target.isEnabled() ||
             !target.isVisibleToUser() || !foreground.equals(String.valueOf(target.getPackageName())) ||
-            !(rule.equals("close") ? closeArea(frame,bounds(target)) : corner(frame,bounds(target))) || SystemClock.uptimeMillis() >= until) return false;
+            !((rule.equals("explicit") || rule.equals("ad-panel")) ? compact(frame,bounds(target)) :
+                    rule.equals("close") ? closeArea(frame,bounds(target)) : corner(frame,bounds(target))) || SystemClock.uptimeMillis() >= until) return false;
         if (!late && foreground.equals("com.kugou.android")) {
             if (candidateAt==0) candidateAt=SystemClock.uptimeMillis();
             if (SystemClock.uptimeMillis()-candidateAt < 300) return false;
@@ -478,10 +575,12 @@ public final class SkipService extends AccessibilityService {
                 if (late) stop();
                 return;
             }
+            if (prefs.getBoolean("late",false) && closeAdPanel(root,frame)) return;
             if (!late && mineSkip(root,frame)) return;
             for (String keyword : new String[]{"跳过","skip"}) {
                 for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByText(keyword)) {
                     if (!n.isVisibleToUser() || !n.isEnabled() || n.isEditable()) continue;
+                    if ((!late || prefs.getBoolean("late",false)) && explicitSkip(n,frame)) return;
                     AccessibilityNodeInfo target = buttonFor(n,frame);
                     if (target==null && ctripTap(n,frame)) return;
                     if (target==null || !corner(frame,bounds(target)) || (target!=n && target.getChildCount()>4)) continue;

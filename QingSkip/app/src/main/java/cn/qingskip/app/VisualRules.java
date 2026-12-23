@@ -75,10 +75,15 @@ final class VisualRules {
         if(out.blocked) return out;
         for(Text.Line line:lines){
             Rect r=line.getBoundingBox();
-            if(r==null || r.isEmpty() || r.width()>.38*w || r.height()>.09*h) continue;
+            if(r==null || r.isEmpty() || r.width()>.55*w || r.height()>.09*h) continue;
             float x=r.exactCenterX()/w,y=r.exactCenterY()/h;
-            if(y<.028 || y>.96 || x<.025 || x>.975 || (x>.25 && x<.75) || (y>.21 && y<.79)) continue;
+            if(y<.028 || y>.96 || x<.025 || x>.975) continue;
             String s=clean(line.getText());
+            if(SkipService.explicitAd(s)){
+                out.hits.add(new Hit(x,y,"ocr"));
+                continue;
+            }
+            if((x>.25 && x<.75) || (y>.21 && y<.79)) continue;
             if(SkipService.matches(s) || (out.ad && s.matches("跳过|skip|关闭广告"))){
                 out.hits.add(new Hit(x,y,"ocr"));
             } else if(splash && s.matches("[1-9][s秒]?") && ring(image,r.centerX(),r.centerY())){
