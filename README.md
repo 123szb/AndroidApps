@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | 轻滑 | [QingSwipe](./QingSwipe/README.md) | [轻滑 1.4](./QingSwipe/轻滑-1.4.apk) | 定时上滑，显示轨迹，支持随时停止 |
 | 青络 | [IPv6Pilot](./IPv6Pilot/README.md) | [青络 1.3](./IPv6Pilot/青络-1.3.apk) | 优先使用 IPv6，按应用统计流量 |
-| 轻跃 | [QingSkip](./QingSkip/README.md) | [轻跃 1.5](./QingSkip/轻跃-1.5.apk) | 跳过开屏广告，可选关闭弹窗、取消 B 站视频广告倒计时 |
+| 轻跃 | [QingSkip](./QingSkip/README.md) | [轻跃 1.6](./QingSkip/轻跃-1.6.apk) | 跳过开屏和弹窗，支持本地 OCR、图形识别和位置学习 |
 | 拾音 | [ShiYin](./ShiYin/README.md) | [拾音 0.2.2](./ShiYin/拾音-0.2.2.apk) | 音乐采集、分曲、曲库搜索、我喜欢和后台播放 |
 | 双途 | [ShuangTu](./ShuangTu/README.md) | [双途 1.2](./ShuangTu/双途-1.2.apk) | 在 Wi-Fi 和蜂窝网络之间按连接选路 |
 | 流影 | [LiuYing](./LiuYing/README.md) | [流影 0.1.1](./LiuYing/流影-0.1.1.apk) | 游戏和视频补帧实验版、悬浮帧率监测 |

@@ -13,6 +13,8 @@ public class Probe extends Activity {
   super.onResume();
   FrameLayout f=new FrameLayout(this);
   setContentView(f);
+  String shape=getIntent().getStringExtra("visual");
+  if(shape!=null){setContentView(new VisualProbe(this,shape));return;}
   String mode=getIntent().getStringExtra("video");
   if(mode!=null){ f.post(()->video(f,mode)); return; }
   Button b=new Button(this);

@@ -14,7 +14,7 @@ public final class SkipService extends AccessibilityService {
         "(?i)(?:"+TIMER+")?(?:跳过广告|广告[|·]?跳过|skipads?|跳过|skip)(?:[|·,，:：]?"+TIMER+")?");
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String foreground = "";
-    private long until, lastScan, candidateAt;
+    private long until, lastScan, candidateAt, startupUntil;
     private boolean late;
     private long cooldown;
     private int ctripWindow = -1;
@@ -22,6 +22,21 @@ public final class SkipService extends AccessibilityService {
     private static final Pattern SPLASH = Pattern.compile("(?i).*(splash|appopenad|launchad).*activity$");
     private SharedPreferences prefs;
     private final Runnable scan = this::inspect;
+
+    private VisualScan vision;
+
+    boolean visualAllowed(String pkg) {
+        return connected && foreground.equals(pkg) && allowed() && !pkg.equals(getPackageName())
+                && !pkg.startsWith("com.android.systemui") && !pkg.equals("com.android.settings");
+    }
+
+    void visualClicked(String rule,long elapsed) {
+        recordClick(rule,elapsed);
+    }
+
+    private void resetVisual() {
+        if (vision!=null) vision.cancel();
+    }
 
     private long nextVideoCheck;
     private boolean pendingVideo;
@@ -58,12 +73,13 @@ public final class SkipService extends AccessibilityService {
 
     @Override public boolean onUnbind(Intent intent) {
         stop();
-        stopVideo(); setConnected(false);
+        resetVisual(); stopVideo(); setConnected(false);
         return super.onUnbind(intent);
     }
 
     @Override protected void onServiceConnected() {
         prefs = getSharedPreferences("skip", MODE_PRIVATE);
+        if (Build.VERSION.SDK_INT>=30 && vision==null) vision=new VisualScan(this,prefs);
         setConnected(true);
     }
 
@@ -72,8 +88,8 @@ public final class SkipService extends AccessibilityService {
         handler.removeCallbacks(scan);
     }
 
-    @Override public void onInterrupt() { stopVideo(); stop(); }
-    @Override public void onDestroy() { stopVideo(); stop(); setConnected(false); super.onDestroy(); }
+    @Override public void onInterrupt() { resetVisual(); stopVideo(); stop(); }
+    @Override public void onDestroy() { if(vision!=null) vision.close(); stopVideo(); stop(); setConnected(false); super.onDestroy(); }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
         if (prefs == null || e.getPackageName() == null) return;
@@ -88,6 +104,11 @@ public final class SkipService extends AccessibilityService {
         if (window && pkg.equals("ctrip.android.view") &&
             "ctrip.business.splash.CtripSplashActivity".equals(String.valueOf(e.getClassName())))
             ctripWindow=e.getWindowId();
+        if ((window && (changed || splash || lastWindow!=e.getWindowId())) ||
+                (!changed && (type==AccessibilityEvent.TYPE_VIEW_CLICKED ||
+                type==AccessibilityEvent.TYPE_VIEW_SCROLLED || type==AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED))) resetVisual();
+        if (!changed && (type==AccessibilityEvent.TYPE_VIEW_CLICKED ||
+                type==AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED)) startupUntil=0;
         if (window) lastWindow = e.getWindowId();
         if (window && changed) stopVideo();
         if (BiliCountdown.PACKAGE.equals(pkg) && (window || (!changed &&
@@ -101,13 +122,23 @@ public final class SkipService extends AccessibilityService {
         if (changed || splash) {
             if (!window) return;
             stop();
+            startupUntil=0;
             foreground = pkg;
+            if(vision!=null) vision.entering();
             if (!allowed()) return;
             late = false;
             cooldown = 0;
             until = now + (isKnownStartup() ? 8000 : 5000);
+            startupUntil = until;
             candidateAt = 0;
             inspect();
+        } else if (now < startupUntil && now >= cooldown && allowed() &&
+                (window || type==AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) && until==0) {
+            // Auto-scrolling carousels can interrupt the initial scan before the ad is inflated.
+            late=false;
+            until=startupUntil;
+            handler.removeCallbacks(scan);
+            handler.postAtTime(scan,Math.max(now,lastScan+90));
         } else if (now >= until && now >= cooldown && allowed() &&
                 extras() && (window ||
                 (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
@@ -211,6 +242,8 @@ public final class SkipService extends AccessibilityService {
 
     private boolean recordClick(String rule,long elapsed) {
         stop();
+        if (!rule.startsWith("learned-") && !rule.startsWith("visual-")) resetVisual();
+        startupUntil=0;
         cooldown = SystemClock.uptimeMillis()+3500;
         Log.i("QingSkip","scanMs="+elapsed+" rule="+rule);
         prefs.edit().putInt("count",prefs.getInt("count",0)+1).putLong("ms",elapsed).apply();
@@ -409,6 +442,27 @@ public final class SkipService extends AccessibilityService {
         }
         return null;
     }
+    private static final Pattern SKIP_ID=Pattern.compile(
+            "(?i).*/(?:(?:btn|iv|tv|view)_)?(?:(?:splash|ad|advert)_?skip|skip_?(?:ad|advert))(?:_btn|_view|_button)?");
+
+    // Some ad SDKs expose only an icon with an explicit skip-ad resource ID.
+    private boolean skipIcon(AccessibilityNodeInfo root,Rect frame) {
+        java.util.ArrayDeque<AccessibilityNodeInfo> queue=new java.util.ArrayDeque<>();
+        queue.add(root);
+        for(int i=0;i<60 && !queue.isEmpty();i++){
+            AccessibilityNodeInfo n=queue.remove();
+            if(!n.isVisibleToUser() || n.isEditable()) continue;
+            if(SKIP_ID.matcher(String.valueOf(n.getViewIdResourceName())).matches() &&
+                    n.getText()==null && n.getContentDescription()==null && corner(frame,bounds(n)) &&
+                    click(buttonFor(n,frame),frame,"skip-id")) return true;
+            for(int j=0;j<n.getChildCount() && queue.size()<60;j++){
+                AccessibilityNodeInfo c=n.getChild(j);
+                if(c!=null) queue.add(c);
+            }
+        }
+        return false;
+    }
+
     private void inspect() {
         lastScan = SystemClock.uptimeMillis();
         if (lastScan >= until || !allowed() || (late && !extras())) { stop(); return; }
@@ -448,6 +502,10 @@ public final class SkipService extends AccessibilityService {
             if (!late && kugou(root,frame)) return;
             if (dismissOffer(root,frame)) return;
             if (extras() && closePopup(root,frame,reward)) return;
+            boolean marked=(!late || prefs.getBoolean("late",false)) && adMarker(root);
+            if (marked && skipIcon(root,frame)) return;
+            if (vision!=null && prefs.getBoolean("visual",false))
+                vision.consider(foreground,root.getWindowId(),frame,late,marked);
         }
         if (late) { stop(); return; }
         // Back up content events when the first window event precedes layout.

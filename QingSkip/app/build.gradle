@@ -10,8 +10,8 @@ android {
         applicationId = 'cn.qingskip.app'
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = '1.5'
+        versionCode = 7
+        versionName = '1.6'
     }
 
     compileOptions {
@@ -35,3 +35,7 @@ android {
 }
 
 android.sourceSets.main.java.srcDir rootProject.file('../shared/updater')
+
+dependencies {
+    implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'
+}

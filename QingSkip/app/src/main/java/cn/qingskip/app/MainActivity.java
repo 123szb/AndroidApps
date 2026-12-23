@@ -108,6 +108,16 @@ public final class MainActivity extends Activity {
         option(body,"member","关闭会员推广","只尝试关闭有明确会员推广提示的弹窗。");
         option(body,"offers","关闭领券和悬浮窗推广","识别应用内的领券、红包和悬浮窗邀请，只点关闭，不操作系统授权。");
         option(body,"reward","跳过奖励视频","可能无法获得奖励。放弃奖励的确认由你决定。");
+        if (Build.VERSION.SDK_INT>=30) {
+            option(body,"visual","本地视觉识别","控件未命中时按需截屏，在本机识别跳过文字、圆形倒计时和关闭叉。不保存或上传画面。");
+            option(body,"learn","本地学习","仅在视觉点击后复查广告消失时记住按钮类型和相对位置，下次优先匹配。");
+            TextView forget=label(body,"清除学习记录",15,0xff433ba4,true);
+            forget.setPadding(0,dp(12),0,dp(12));
+            forget.setOnClickListener(v->{
+                getSharedPreferences("visual_hits",MODE_PRIVATE).edit().clear().apply();
+                Toast.makeText(this,"学习记录已清除",Toast.LENGTH_SHORT).show();
+            });
+        } else label(body,"本地视觉识别需要 Android 11 或以上版本。",14,0xff636580,false);
         heading = label(body,"选择应用",19,0xff211f42,true);
         search = new EditText(this);
         search.setHint("搜索应用名称或包名");
