@@ -17,3 +17,4 @@ dependencyResolutionManagement {
 
 rootProject.name = 'QingSwipe'
 include ':app'
+if (providers.gradleProperty('withTestFeed').isPresent()) include ':test'

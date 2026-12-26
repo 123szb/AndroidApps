@@ -6,7 +6,7 @@
 
 | 应用 | 工程与使用说明 | 当前安装包 | 作用 |
 | --- | --- | --- | --- |
-| 轻滑 | [QingSwipe](./QingSwipe/README.md) | [轻滑 1.4](./QingSwipe/轻滑-1.4.apk) | 定时上滑，显示轨迹，支持随时停止 |
+| 轻滑 | [QingSwipe](./QingSwipe/README.md) | [轻滑 1.5](./QingSwipe/轻滑-1.5.apk) | 定时上滑或识别竖屏视频播完再上滑，可拖动、暂停、恢复和退出 |
 | 青络 | [IPv6Pilot](./IPv6Pilot/README.md) | [青络 1.3](./IPv6Pilot/青络-1.3.apk) | 优先使用 IPv6，按应用统计流量 |
 | 轻跃 | [QingSkip](./QingSkip/README.md) | [轻跃 1.7](./QingSkip/轻跃-1.7.apk) | 全屏查找广告跳过提示，支持暂停广告、本地 OCR、图形识别和位置学习 |
 | 拾音 | [ShiYin](./ShiYin/README.md) | [拾音 0.2.2](./ShiYin/拾音-0.2.2.apk) | 音乐采集、分曲、曲库搜索、我喜欢和后台播放 |

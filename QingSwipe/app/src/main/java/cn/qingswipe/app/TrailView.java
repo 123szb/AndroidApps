@@ -21,10 +21,15 @@ final class TrailView extends View {
         paint.setStrokeCap(Paint.Cap.ROUND);
     }
 
-    Path screenPath() {
+    Path screenPath(FloatingBar bar) {
         // Use this window's actual bounds, including its offset from the status bar.
         getLocationOnScreen(origin);
         x = getWidth() * 0.50f;
+        // If the draggable controls cover the swipe lane, use the wider free side.
+        int left = bar.left() - origin[0], right = left + bar.width();
+        if (x >= left - 8 * dp && x <= right + 8 * dp) {
+            x = left > getWidth() - right ? left * .65f : right + (getWidth() - right) * .35f;
+        }
         bottom = getHeight() * 0.76f;
         top = getHeight() * 0.29f;
         Path path = new Path();

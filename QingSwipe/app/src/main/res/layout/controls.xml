@@ -2,6 +2,23 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical">
+    <RadioGroup
+        android:id="@+id/modes"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/gap"
+        android:background="@drawable/round_panel"
+        android:orientation="horizontal"
+        android:padding="5dp">
+        <RadioButton
+            android:id="@+id/timed"
+            style="@style/Mode"
+            android:text="@string/timed" />
+        <RadioButton
+            android:id="@+id/video"
+            style="@style/Mode"
+            android:text="@string/video" />
+    </RadioGroup>
     <LinearLayout
         android:id="@+id/accessibility"
         android:layout_width="match_parent"

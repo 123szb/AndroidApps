@@ -1,0 +1,10 @@
+plugins { id 'com.android.application' }
+android {
+    namespace = 'sample.feed'
+    compileSdk = 36
+    defaultConfig {
+        applicationId = 'sample.feed'
+        minSdk = 26
+        targetSdk = 36
+    }
+}

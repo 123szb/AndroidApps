@@ -14,6 +14,20 @@
         <item name="android:fontFamily">sans</item>
     </style>
     <style name="AppTheme" parent="BaseTheme" />
+    <style name="Mode">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">46dp</item>
+        <item name="android:button">@null</item>
+        <item name="android:background">@drawable/mode_tab</item>
+        <item name="android:textColor">@color/mode_text</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:padding">4dp</item>
+        <item name="android:saveEnabled">false</item>
+    </style>
     <style name="GuideText">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>

@@ -26,6 +26,8 @@ public final class MainActivity extends Activity {
     private static final String HIGHLIGHT_KEY = ":settings:fragment_args_key";
     private final Runnable refresh = this::render;
     private Dialog guide;
+    private android.content.SharedPreferences prefs;
+    private boolean video;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -38,8 +40,15 @@ public final class MainActivity extends Activity {
         }
         findViewById(R.id.preview).setClipToOutline(true);
         findViewById(R.id.accessibility).setClipToOutline(true);
-        TextView frequency = findViewById(R.id.frequency);
-        frequency.setText(getString(R.string.frequency, SwipeService.INTERVAL_SECONDS));
+        prefs = getSharedPreferences("controls", MODE_PRIVATE);
+        video = prefs.getBoolean("video", false);
+        android.widget.RadioGroup modes = findViewById(R.id.modes);
+        modes.check(video ? R.id.video : R.id.timed);
+        modes.setOnCheckedChangeListener((group, id) -> {
+            video = id == R.id.video;
+            prefs.edit().putBoolean("video", video).apply();
+            render();
+        });
         findViewById(R.id.accessibility).setOnClickListener(v -> {
             SwipeService service = SwipeService.connected();
             if (service == null) explainPermission();
@@ -50,14 +59,28 @@ public final class MainActivity extends Activity {
         });
         findViewById(R.id.toggle).setOnClickListener(v -> {
             SwipeService service = SwipeService.connected();
-            if (service == null) explainPermission();
-            else if (service.isRunning()) service.stopSwiping();
-            else if (service.startSwiping()) moveTaskToBack(true);
+            if (service != null && service.isRunning()) service.stopSwiping();
+            else if (service == null) explainPermission();
+            else if (video && !prefs.getBoolean("screenNotice", false)) {
+                new android.app.AlertDialog.Builder(this).setTitle(R.string.video)
+                        .setMessage(R.string.video_notice)
+                        .setNegativeButton(R.string.cancel, null)
+                        .setPositiveButton(R.string.video_confirm, (d, which) -> {
+                            prefs.edit().putBoolean("screenNotice", true).apply();
+                            begin();
+                        }).show();
+            } else begin();
         });
         if (savedInstanceState != null && savedInstanceState.getBoolean("showGuide")
                 && SwipeService.connected() == null) {
             explainPermission();
         }
+    }
+
+    private void begin() {
+        SwipeService service = SwipeService.connected();
+        if (service == null) { explainPermission(); return; }
+        if (service.startSwiping(video)) moveTaskToBack(true);
     }
 
     @Override protected void onSaveInstanceState(Bundle outState) {
@@ -85,7 +108,13 @@ public final class MainActivity extends Activity {
         SwipeService service = SwipeService.connected();
         boolean running = service != null && service.isRunning();
         TextView status = findViewById(R.id.status);
-        status.setText(running ? R.string.running : R.string.idle);
+        status.setText(!running ? R.string.idle : service.paused() ? R.string.paused :
+                video ? R.string.watching : R.string.running);
+        findViewById(R.id.video).setEnabled(!running);
+        findViewById(R.id.timed).setEnabled(!running);
+        TextView frequency = findViewById(R.id.frequency);
+        frequency.setText(video ? getString(R.string.video_frequency)
+                : getString(R.string.frequency, SwipeService.INTERVAL_SECONDS));
         status.setCompoundDrawableTintList(ColorStateList.valueOf(
                 getColor(running ? R.color.accent : R.color.muted)));
         TextView permission = findViewById(R.id.permission_state);
@@ -99,6 +128,7 @@ public final class MainActivity extends Activity {
         icon.setImageResource(running ? R.drawable.ic_stop : R.drawable.ic_play);
         TextView instructions = findViewById(R.id.instructions);
         instructions.setText(running ? getString(R.string.active_instructions)
+                : video ? getString(R.string.video_instructions)
                 : getString(R.string.instructions, SwipeService.COUNTDOWN_SECONDS));
     }
 

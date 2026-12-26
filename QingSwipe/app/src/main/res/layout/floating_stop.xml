@@ -1,17 +1,49 @@
-<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
     android:background="@drawable/stop_pill"
-    android:drawableStart="@drawable/ic_stop"
-    android:drawablePadding="5dp"
-    android:focusable="true"
-    android:gravity="center"
-    android:minHeight="48dp"
-    android:paddingLeft="14dp"
-    android:paddingRight="14dp"
-    android:paddingTop="8dp"
-    android:paddingBottom="8dp"
-    android:text="@string/floating_stop"
-    android:textColor="#FFFFFF"
-    android:textSize="16sp"
-    android:textStyle="bold" />
+    android:gravity="center_vertical"
+    android:paddingStart="9dp"
+    android:paddingEnd="5dp"
+    android:paddingTop="4dp"
+    android:paddingBottom="4dp">
+    <ImageView
+        android:id="@+id/grip"
+        android:layout_width="18dp"
+        android:layout_height="48dp"
+        android:contentDescription="@string/drag"
+        android:src="@drawable/ic_grip" />
+    <TextView
+        android:id="@+id/pause"
+        android:layout_width="78dp"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:gravity="center_vertical"
+        android:paddingStart="9dp"
+        android:paddingEnd="4dp"
+        android:drawablePadding="5dp"
+        android:drawableStart="@drawable/ic_pause"
+        android:text="@string/pause"
+        android:textColor="#FFFFFF"
+        android:textStyle="bold"
+        android:textSize="15sp" />
+    <TextView
+        android:id="@+id/hint"
+        android:layout_width="48dp"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:textSize="12sp"
+        android:textColor="#9FF6D8" />
+    <TextView
+        android:id="@+id/exit"
+        android:layout_width="56dp"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:background="@drawable/button"
+        android:backgroundTint="@color/stop"
+        android:gravity="center"
+        android:text="@string/exit"
+        android:textColor="#FFFFFF"
+        android:textStyle="bold"
+        android:textSize="15sp" />
+</LinearLayout>
