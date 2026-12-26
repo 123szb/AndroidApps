@@ -13,6 +13,7 @@ final class Controls extends Kit {
     final FrameLayout drawer;
     boolean mouseDown,showButtons;
     int page=-1;
+    VoiceSheet voice;
     Controls(Main m,FrameLayout parent){
         super(m);root=parent;desk=m.desk;link=m.link;
         showButtons=m.prefs.getBoolean("buttons",true);
@@ -42,7 +43,7 @@ final class Controls extends Kit {
         drawer=new FrameLayout(m);drawer.setClickable(true);drawer.setBackground(box(0xfa161f31,20));
         FrameLayout.LayoutParams rp=place(66,-2,Gravity.END|Gravity.CENTER_VERTICAL);rp.rightMargin=d(9);
         panel.addView(rail,rp); panel.addView(drawer);
-        String[] names={"设置","键盘","显示桌面","任务视图"};
+        String[] names={"设置","键盘","显示桌面","语音输入"};
         for(int i=0;i<4;i++){
             final int item=i;
             LinearLayout cell=stack(false);cell.setGravity(Gravity.CENTER);
@@ -52,7 +53,8 @@ final class Controls extends Kit {
             cell.setOnClickListener(v->{
                 if(item==0)show(page==1?0:1);
                 if(item==1)show(2);
-                if(item>=2){hide();if(item==2)combo(91,68);else combo(91,9);}
+                if(item==2){hide();combo(91,68);}
+                if(item==3)show(3);
             });
             row(rail,cell,64,0);
         }
@@ -108,14 +110,19 @@ final class Controls extends Kit {
         if(page<0)release();
         page=which;panel.setVisibility(View.VISIBLE);edge.setVisibility(View.GONE);
         updateMouse();
-        rail.setVisibility(which==2?View.GONE:View.VISIBLE);
+        rail.setVisibility(which>=2?View.GONE:View.VISIBLE);
         drawer.setVisibility(which==1?View.VISIBLE:View.GONE);
         for(int i=0;i<4;i++)surface(rail.getChildAt(i),i==0&&which==1?BLUE:0,13);
         if(which==1)settings();
         if(which==2)new KeyboardSheet(this).open();
+        if(which==3){voice=new VoiceSheet(this);voice.open();}
+    }
+    void dismissVoice(){
+        if(voice!=null){voice.close();voice=null;}
     }
     boolean hide(){
         if(page<0)return false;
+        dismissVoice();
         page=-1;
         panel.setOnApplyWindowInsetsListener(null);
         if(m.getCurrentFocus() instanceof EditText)

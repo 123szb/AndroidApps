@@ -5,10 +5,12 @@ android {
     defaultConfig {
         minSdk = 29
         targetSdk = 36
-        versionCode = 18
-        versionName = '0.6.1'
+        versionCode = 20
+        versionName = '0.7.1'
+        testInstrumentationRunner 'cn.yaojing.app.VoiceChecks'
     }
     ndkVersion = '27.1.12297006'
+    packaging.jniLibs.useLegacyPackaging = true
     externalNativeBuild {
         cmake {
             path = file('src/main/cpp/CMakeLists.txt')
@@ -23,3 +25,4 @@ android {
 
 android.sourceSets.main.java.srcDir rootProject.file('../shared/updater')
 dependencies { implementation 'com.google.zxing:core:3.5.3' }
+apply from: 'voice.gradle'

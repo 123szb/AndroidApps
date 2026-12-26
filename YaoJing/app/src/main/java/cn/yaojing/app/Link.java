@@ -70,6 +70,33 @@ final class Link implements X509TrustManager {
         if(!closed && !events.offer(ByteBuffer.allocate(9).order(ByteOrder.LITTLE_ENDIAN)
                 .put((byte)op).putInt(x).putInt(y).array())) close();
     }
+    // One queue entry per utterance, with the existing 9-byte Windows input records.
+    boolean typeText(String text){
+        if(closed||text.isEmpty()||text.length()>2048)return false;
+        ByteBuffer packet=ByteBuffer.allocate(9*text.length()).order(ByteOrder.LITTLE_ENDIAN);
+        for(int i=0;i<text.length();i++){
+            char ch=text.charAt(i);
+            packet.put((byte)7).putInt(Character.isISOControl(ch)?' ':ch).putInt(0);
+        }
+        lastInput=System.nanoTime();
+        return events.offer(packet.array());
+    }
+    // Text contains multiple 9-byte records. Preserve each packet's full byte
+    // count and ordering even if it crosses the normal input batch boundary.
+    void writePending(OutputStream out,byte[] batch) throws IOException,InterruptedException {
+        byte[] next=events.take();
+        int used=0;
+        do{
+            if(next.length>batch.length-used){
+                if(used>0)out.write(batch,0,used);
+                out.write(next);
+                return;
+            }
+            System.arraycopy(next,0,batch,used,next.length);
+            used+=next.length;
+        }while(used<batch.length&&(next=events.poll())!=null);
+        out.write(batch,0,used);
+    }
     void close() {
         closed=true;
         if(sender!=null) sender.interrupt();
@@ -191,15 +218,7 @@ final class Link implements X509TrustManager {
                         // No batching timer. Drain only what is already waiting, preserving
                         // relative samples, button boundaries and the number of frame ACKs.
                         byte[] batch=new byte[9*64];
-                        while(!closed){
-                            byte[] next=events.take();
-                            int used=0;
-                            do{
-                                System.arraycopy(next,0,batch,used,9);
-                                used+=9;
-                            }while(used<batch.length && (next=events.poll())!=null);
-                            out.write(batch,0,used);
-                        }
+                        while(!closed)writePending(out,batch);
                     }
                     catch(Exception ignored){close();}
                 },"remote-input");

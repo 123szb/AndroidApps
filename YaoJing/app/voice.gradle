@@ -1,0 +1,65 @@
+// Both phone and tablet run the packaged recognizer offline.
+def cache = rootProject.layout.buildDirectory.dir('voice').get().asFile
+def runtime = 'sherpa-onnx-static-link-onnxruntime-1.12.23.aar'
+def modelBase = 'https://huggingface.co/k2-fsa/sherpa-onnx-streaming-zipformer-multi-zh-hans-2023-12-12/resolve/ac54a23c9d106dfbd178be831329fabe261bac58/'
+def items = [
+    (runtime): 'a051bbb75282302f9b2703001232a4a24a8badd5d42ce2e387fd5fcacb1f7960',
+    'hf/encoder-epoch-20-avg-1-chunk-16-left-128.int8.onnx': '1870fad66d2d7b0d9ea8045859ddd32621d505d363b3242a9de13183809751cb',
+    'hf/decoder-epoch-20-avg-1-chunk-16-left-128.onnx': '67d37eedeb20aca87ea41682849649c174601b45e3dbdf16c2170de7f3b4b89d',
+    'hf/joiner-epoch-20-avg-1-chunk-16-left-128.int8.onnx': '7c00afc5450290d0e0df2bda461a20c6891110b9f111291396ed57559db8b4e9',
+    'hf/tokens.txt': '6722bd1585f46f84456b29c3550a343a3cc375b971645773c02ed8e0b4e2405c',
+    'hf/test_wavs/DEV_T0000000000.wav': '668bf8df51a10027b84d5d8816a1ce11ae93545538dc05cfe2aa6811d399c250',
+    'hf/test_wavs/DEV_T0000000001.wav': '30edbabea84ca4c076f5b43bb44495f436f6711319c32a200d3fc5c67c1fee1d'
+]
+def download = tasks.register('prepareSpeech') {
+    inputs.property('versions', items)
+    outputs.files(items.keySet().collect { new File(cache, it) })
+    def offline = gradle.startParameter.offline
+    doLast {
+        items.each { name, expected ->
+            def target = new File(cache, name)
+            def source = target
+            if (!target.isFile()) {
+                if (offline) throw new GradleException("Speech dependency missing: $target")
+                target.parentFile.mkdirs()
+                def url = name == runtime ? "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.23/$runtime" : modelBase + name.substring(3)
+                source = new File(cache, name + '.part')
+                def connection = new URI(url).toURL().openConnection()
+                connection.connectTimeout = 20000
+                connection.readTimeout = 120000
+                connection.inputStream.withCloseable { stream -> source.withOutputStream { it << stream } }
+            }
+            def digest = java.security.MessageDigest.getInstance('SHA-256')
+            source.eachByte(65536) { bytes, length -> digest.update(bytes, 0, length) }
+            if (digest.digest().encodeHex().toString() != expected)
+                throw new GradleException("Invalid digest for $source. Remove the damaged download and rebuild.")
+            if (target != source) java.nio.file.Files.move(source.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+}
+def assets = layout.buildDirectory.dir('generated/speechAssets')
+def samples = layout.buildDirectory.dir('generated/speechTests')
+def extract = tasks.register('extractSpeech', Sync) {
+    dependsOn download
+    from(new File(cache,'hf')) {
+        include '*.onnx', 'tokens.txt'
+        eachFile { path = 'voice/' + name.split('-')[0] + (name.endsWith('.onnx') ? '.onnx' : '') }
+    }
+    into assets
+}
+def extractTests = tasks.register('extractSpeechTests', Sync) {
+    dependsOn download
+    from(new File(cache, 'hf/test_wavs')) {
+        include 'DEV_T0000000000.wav','DEV_T0000000001.wav'
+        rename { it.takeRight(5) }
+    }
+    into samples
+}
+android.sourceSets.main.assets.srcDir(assets.get().asFile)
+android.sourceSets.androidTest.assets.srcDir(samples.get().asFile)
+tasks.named('preBuild').configure { dependsOn extract }
+tasks.matching { it.name == 'preDebugAndroidTestBuild' }.configureEach { dependsOn extractTests }
+dependencies {
+    implementation files(new File(cache, runtime)).builtBy(download)
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.21'
+}

@@ -25,8 +25,7 @@ final class KeyboardSheet extends Kit {
     }
     void sendText(){
         String s=input.getText().toString();
-        for(int j=0;j<s.length();j++)controls.link.send(7,s.charAt(j),0);
-        input.setText("");
+        if(controls.link.typeText(s))input.setText("");
     }
     void open(){
         sheet.setBackground(box(0xfc101726,16));sheet.setClickable(true);

@@ -56,7 +56,9 @@ class Kit {
                     case 2:
                         c.drawRoundRect(2,3,22,17,2,2,pen);c.drawLine(12,17,12,21,pen);c.drawLine(7,21,17,21,pen);break;
                     case 3:
-                        c.drawRoundRect(2,5,13,19,2,2,pen);c.drawRoundRect(16,5,22,19,2,2,pen);break;
+                        c.drawRoundRect(8.5f,2,15.5f,14,3.5f,3.5f,pen);
+                        c.drawArc(5,4,19,18,0,180,false,pen);
+                        c.drawLine(12,18,12,22,pen);c.drawLine(9,22,15,22,pen);break;
                     case 4: case 5:
                         c.drawRoundRect(5,1,19,23,7,7,pen);c.drawLine(5,11,19,11,pen);c.drawLine(12,1,12,11,pen);
                         pen.setStyle(Paint.Style.FILL);pen.setColor(LIGHT);

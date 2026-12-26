@@ -197,13 +197,14 @@ public class Main extends Activity {
             }
             return true;
         }
-        if(desk!=null && active && controls.page!=2){
+        if(desk!=null && active && controls.page<2){
             int vk=Desk.vk(e.getKeyCode());
             if(vk!=0){link.send(5,vk,e.getAction()==KeyEvent.ACTION_DOWN?1:0);return true;}
         }
         return super.dispatchKeyEvent(e);
     }
     void finishLink(String reason){
+        if(controls!=null)controls.dismissVoice();
         Link old=link;link=null;desk=null;
         controls=null;video=null;metrics=null;
         if(old!=null) old.close();
@@ -214,8 +215,18 @@ public class Main extends Activity {
         super.onWindowFocusChanged(focus);
         if(controls!=null){
             if(!focus)controls.release();
+            if(controls.voice!=null)controls.voice.windowFocus(focus);
             desk.updatePointer();
         }
+    }
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(request,permissions,results);
+        if(request==VoiceSheet.MIC_REQUEST&&controls!=null&&controls.voice!=null)
+            controls.voice.permissionResult();
+    }
+    @Override protected void onPause(){
+        if(controls!=null&&controls.voice!=null)controls.voice.windowFocus(false);
+        super.onPause();
     }
     @Override public void onBackPressed(){if(!hidePanel()){if(link!=null)finishLink("已断开");else super.onBackPressed();}}
     @Override protected void onStop(){if(link!=null)finishLink("已断开");super.onStop();}
