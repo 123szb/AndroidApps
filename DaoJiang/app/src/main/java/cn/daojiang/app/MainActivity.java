@@ -24,7 +24,15 @@ public final class MainActivity extends Activity {
     private final TextView[] sections=new TextView[3];
     private TextView state,info,choice,access,timer,run,preview;
     private boolean stackControls;
-    private int section,group;
+    private int section;
+    private final int[] groups=new int[3];
+    private static final String[] PREF={"buildingGroup","prototypeGroup","armoryGroup"};
+    private static final String[][] LABELS={
+        {"防御","生产","储存","进攻","基地"},
+        {"第 1 排","第 2 排","第 3 排","第 4 排"},
+        {"步兵","重装","特种","武器","支援","地雷"}
+    };
+    private boolean longLabels;
     private int dp(int v){return Math.round(getResources().getDisplayMetrics().density*v);}
     private GradientDrawable shape(int color,int radius){
         GradientDrawable d=new GradientDrawable();d.setCornerRadius(dp(radius));d.setColor(color);return d;
@@ -58,7 +66,9 @@ public final class MainActivity extends Activity {
                 &&config.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE;
         int listWidth=wide?config.screenWidthDp*57/100:config.screenWidthDp;
         stackControls=listWidth<348||listWidth<348*config.fontScale;
-        group=Math.max(0,Math.min(Plan.GROUPS.length-1,plan.p.getInt("buildingGroup",0)));
+        longLabels=listWidth>=590*config.fontScale;
+        for(int i=0;i<groups.length;i++)
+            groups[i]=Math.max(0,Math.min(LABELS[i].length-1,plan.p.getInt(PREF[i],0)));
         if(saved!=null)section=Math.max(BUILDINGS,Math.min(ARMORY,saved.getInt("section",saved.getBoolean("troops")?PROTOTYPES:BUILDINGS)));
         LinearLayout content=new LinearLayout(this);content.setFitsSystemWindows(true);
         content.setOrientation(wide?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
@@ -99,18 +109,12 @@ public final class MainActivity extends Activity {
         list.setPadding(wide?dp(6):edge,dp(6),edge,0);
         content.addView(list,wide?new LinearLayout.LayoutParams(0,-1,57):new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout tabs=box(list,false);tabs.setBackground(shape(Edition.INTERNATIONAL?0xffdceaf7:0xffdfe9e6,13));tabs.setPadding(dp(4),dp(4),dp(4),dp(4));
-        sections[BUILDINGS]=tab(tabs,"岛上建筑",()->showList(BUILDINGS,group));
-        sections[PROTOTYPES]=tab(tabs,"原型部队",()->showList(PROTOTYPES,group));
-        sections[ARMORY]=tab(tabs,"研究所",()->showList(ARMORY,group));
+        for(int i=0;i<sections.length;i++){
+            int index=i;
+            sections[i]=tab(tabs,Plan.QUEUES[i],()->showList(index,groups[index]));
+        }
         categories=box(list,false);
         categories.setPadding(0,dp(5),0,0);
-        for(int i=0;i<Plan.GROUPS.length;i++){
-            int index=i;
-            String name=Plan.GROUPS[i][0];
-            String label=listWidth>=490*config.fontScale?name:name.substring(0,2);
-            TextView category=tab(categories,label,()->showList(BUILDINGS,index));
-            category.setContentDescription(name);
-        }
         itemScroll=new ScrollView(this);
         list.addView(itemScroll,new LinearLayout.LayoutParams(-1,0,1));
         items=new LinearLayout(this);items.setOrientation(LinearLayout.VERTICAL);
@@ -136,9 +140,9 @@ public final class MainActivity extends Activity {
     }
     private void showList(int nextSection,int index){
         section=nextSection;
-        if(group!=index){
-            group=index;
-            plan.p.edit().putInt("buildingGroup",group).apply();
+        if(groups[section]!=index){
+            groups[section]=index;
+            plan.p.edit().putInt(PREF[section],index).apply();
         }
         populate();
         itemScroll.scrollTo(0,0);
@@ -150,27 +154,32 @@ public final class MainActivity extends Activity {
             sections[i].setSelected(i==section);
             sections[i].setBackground(shape(i==section?Color.WHITE:Color.TRANSPARENT,10));
         }
-        categories.setVisibility(section==BUILDINGS?View.VISIBLE:View.GONE);
-        for(int i=0;i<categories.getChildCount();i++){
-            TextView tab=(TextView)categories.getChildAt(i);
+        categories.removeAllViews();
+        int group=groups[section];
+        for(int i=0;i<LABELS[section].length;i++){
+            int index=i;
+            String label=LABELS[section][i];
+            String name=section==BUILDINGS?Plan.GROUPS[i][0]:section==ARMORY?Plan.LAB_GROUPS[i][0]:label;
+            TextView tab=tab(categories,longLabels?name:label,()->showList(section,index));
+            tab.setContentDescription(name);
             tab.setSelected(i==group);
             tab.setTextColor(i==group?Color.WHITE:TEAL);
             tab.setBackground(shape(i==group?TEAL:Color.TRANSPARENT,10));
         }
         if(section==PROTOTYPES){
-            gap(items,12);
-            text(items,"按工厂升级页分排。研究按勾选顺序进行，消耗蓝色零件。",13,MUTED,false);
-            for(int i=0;i<Plan.TROOPS.length;i++){if(i%4==0)heading("第 "+(i/4+1)+" 排");row(Plan.TROOPS[i]);}
+            heading("工厂 · "+LABELS[PROTOTYPES][group]);
+            for(int i=group*4;i<Math.min(group*4+4,Plan.TROOPS.length);i++)row(Plan.TROOPS[i]);
+            text(items,"工厂单独排队，研究消耗蓝色零件。",13,MUTED,false);
         }else if(section==ARMORY){
-            gap(items,12);
-            text(items,"自动查找原型部队工厂和研究所，不会自动新建。建成后按勾选顺序研究。两处研究和建筑升级分别计时。",13,MUTED,false);
-            for(String[] g:Plan.LAB_GROUPS)groupRows(g);
+            groupRows(Plan.LAB_GROUPS[group]);
+            gap(items,6);
+            text(items,"研究不占建筑工人，施工期间也会检查。需要建造研究所时，在「岛上建筑 → 进攻」勾选研究所。",13,MUTED,false);
         }else{
             String[] g=Plan.GROUPS[group];
             groupRows(g);
             gap(items,8);
             if("司令部".equals(g[1]))text(items,"大本营在游戏中叫司令部。满足经验等级等条件并出现在可升级列表后才会处理。",13,MUTED,false);
-            text(items,"按勾选顺序检查建筑，达到上限后跳过。显示上次读到的可升级等级，未识别的项目保留待查。",13,MUTED,false);
+            text(items,"一次只安排一座。已勾选且已解锁的建筑，岛上没有时先建第一座。长按名称可单独预演。",13,MUTED,false);
         }
         updateBadges();
     }
@@ -213,6 +222,14 @@ public final class MainActivity extends Activity {
         int cur=plan.p.getInt("at."+name,0);
         TextView level=text(label,"",12,MUTED,false);
         label.setOnClickListener(v->check.toggle());
+        if(Plan.BUILDINGS.contains(name))label.setOnLongClickListener(v->{
+            explain("单独预演"+display,"只检查这一项，不改勾选和排序。若能新建，会查看游戏推荐的空地并取消摆放，不消耗资源。",()->{
+                IslandService s=IslandService.instance;
+                if(s==null)permission();
+                else if(!s.running){moveTaskToBack(true);s.previewBuilding(name);}
+            });
+            return true;
+        });
         check.setOnCheckedChangeListener((v,on)->{
             plan.setEnabled(name,on);
             updateBadges();
@@ -255,17 +272,23 @@ public final class MainActivity extends Activity {
     @Override public void onResume(){super.onResume();populate();clock.run();}
     @Override public void onPause(){h.removeCallbacks(clock);super.onPause();}
     private String orderSummary(){
-        StringBuilder summary=new StringBuilder("按勾选先后编号。建筑、原型部队和研究所分别计时，各自按编号从小到大进行，达到上限后跳过。取消后重新勾选可移到末尾。\n");
-        int n=0;
-        for(String name:plan.ordered()){
-            int limit=plan.limit(name);
-            summary.append("\n").append(++n).append(". ").append(Plan.display(name))
-                    .append(" · 上限 ").append(limit).append(" 级");
-            String status=plan.availability(name);
-            if(!status.isEmpty())summary.append("（").append(status).append("）");
-            else if(plan.p.getInt("at."+name,0)>=limit)summary.append("（最近已达标）");
+        StringBuilder summary=new StringBuilder("三条队列同轮检查，独立计时。各队列按勾选顺序编号，取消后重新勾选可移到末尾。");
+        java.util.List<String> order=plan.ordered();
+        for(int queue=0;queue<Plan.QUEUES.length;queue++){
+            summary.append("\n\n").append(Plan.QUEUES[queue]);
+            int n=0;
+            for(String name:order){
+                if(Plan.queue(name)!=queue)continue;
+                int limit=plan.limit(name);
+                summary.append("\n").append(++n).append(". ").append(Plan.display(name))
+                        .append(" · 上限 ").append(limit).append(" 级");
+                String status=plan.availability(name);
+                if(queue==BUILDINGS&&"未建造".equals(status))summary.append("（先建第一座）");
+                else if(!status.isEmpty())summary.append("（").append(status).append("）");
+                else if(plan.p.getInt("at."+name,0)>=limit)summary.append("（最近已达标）");
+            }
+            if(n==0)summary.append(" · 未选择");
         }
-        if(n==0)summary.append("\n还没有勾选升级或研究项目。");
         return summary.toString();
     }
     private void showOrder(){
@@ -279,7 +302,7 @@ public final class MainActivity extends Activity {
         if(plan.selected()==0){Toast.makeText(this,"请先勾选升级或研究项目",Toast.LENGTH_SHORT).show();return;}
         if(dry){launch(Rules.PREVIEW);return;}
         new AlertDialog.Builder(this).setTitle("确认自动操作").setMessage(orderSummary()+
-                "\n\n将使用普通资源和所选兵种的零件。到点会切换应用，需身份验证时等待解锁。悬浮条可随时停止。\n\n游戏限制未经授权的自动操作，可能封号。")
+                "\n\n勾选的建筑若为零座且已解锁，将在游戏推荐的绿色空地建第一座。建造、升级和研究会使用普通资源或零件。到点会切换应用，安全锁需手动解锁。点顶部悬浮条可停止。\n\n自动操作可能封号。")
                 .setNegativeButton("取消",null).setNeutralButton("只运行一轮",(d,w)->launch(Rules.ONCE))
                 .setPositiveButton("连续运行",(d,w)->launch(Rules.LOOP)).show();
     }

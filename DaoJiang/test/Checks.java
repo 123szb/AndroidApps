@@ -34,6 +34,10 @@ public final class Checks {
         require(Rules.nextCheck(50000,49000,95000,300000)==62000);
         require(Rules.nextCheck(50000,0,0,300000)==350000);
         require(Rules.nextCheck(50000,0,95000,300000)==95000);
+        require(Rules.nextVisit(50000,300000,900000,800000,120000)==120000);
+        require(Rules.nextVisit(50000,300000,100000,800000,120000)==100000);
+        require(Rules.nextVisit(50000,300000,900000,0,40000)==62000);
+        require(Rules.nextVisit(50000,300000,0,0,0)==350000);
         require(Rules.viewport(2688,1216));
         require(!Rules.viewport(1216,2688));
         require(Rules.viewport(1920,1080));
@@ -56,6 +60,10 @@ public final class Checks {
         fill(data,1249,520,30,30,0xffb311);
         s=new Scene(data);
         require(new Scene.Point(109,131).equals(s.assistant())&&s.drops().isEmpty());
+        fill(data,501,301,27,25,0xffffff);
+        fill(data,506,305,16,16,0xfdd111);
+        require(s.drops().size()==1);
+        fill(data,450,261,142,143,0xe4eff5);
         fill(data,501,301,27,25,0xffffff);
         fill(data,506,305,16,16,0xfdd111);
         require(s.drops().size()==1);
@@ -123,6 +131,36 @@ public final class Checks {
         require(Priority.first(order,rows,skipped,k->10).name().equals("加农炮"));
         require(Priority.first(order,rows,skipped,k->1)==null);
         require(Priority.first(Arrays.asList("司令部","狙击塔"),rows,skipped,k->10).name().equals("狙击塔"));
+        java.util.List<String> plan=Arrays.asList("登陆艇","火炮","研究所","引导弹","加农炮");
+        java.util.function.ToIntFunction<String> queue=k->k.equals("引导弹")||k.equals("火炮")?2:0;
+        require(Priority.position(plan,"火炮",queue)==1);
+        require(Priority.position(plan,"研究所",queue)==2);
+        require(Priority.position(plan,"引导弹",queue)==2);
+        require(Priority.position(plan,"加农炮",queue)==3);
+        require(Priority.position(plan,"狙击塔",queue)==0);
+        require(Priority.missing("未建造",false,false));
+        require(!Priority.missing("未建造",true,false));
+        require(!Priority.missing("未建造",false,true));
+        require(!Priority.missing("未解锁 · 司令部6级",false,false));
+        require(!Priority.missing("未列出可升级项",false,false));
+        require(!Priority.missing(null,false,false));
+        java.util.Set<String> absent=java.util.Collections.singleton("研究所");
+        require(Priority.job(plan,rows,absent,skipped,k->1).level()==0);
+        require(Priority.job(plan,rows,absent,skipped,k->10).name().equals("研究所"));
+        require(Priority.job(Arrays.asList("加农炮","研究所"),rows,absent,skipped,k->10).name().equals("加农炮"));
+        skipped.add("研究所");
+        require(Priority.job(plan,rows,absent,skipped,k->10).name().equals("加农炮"));
+        require(Priority.job(Arrays.asList("火炮","引导弹"),rows,absent,skipped,k->10)==null);
+        Placement site=new Placement(new Scene.Point(600,200),new Scene.Point(651,200));
+        require(site.allows(site.cancel(),true,false));
+        require(!site.allows(site.confirm(),true,true));
+        require(!site.allows(site.confirm(),false,false));
+        require(site.allows(site.confirm(),false,true));
+        require(!site.allows(site.cancel(),false,true));
+        require(!site.matches(null)&&site.matches(site));
+        require(!site.matches(new Placement(new Scene.Point(604,200),new Scene.Point(655,200))));
+        require(Placement.find(s)==null);
+        require(!Placement.ordinaryCard(s,660));
         System.out.println(checks+" checks passed");
     }
 }

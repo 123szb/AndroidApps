@@ -25,6 +25,13 @@ final class Reader {
             data[i]=0xff000000|(v*0x10101);
         }
         Bitmap crop=Bitmap.createBitmap(data,sw,sh,Bitmap.Config.ARGB_8888);
+        // The build clock is only 15 logical pixels high. Keep OCR above
+        // the minimum input size even on a 720p landscape device.
+        if(Math.min(sw,sh)<48){
+            int factor=(47+Math.min(sw,sh))/Math.min(sw,sh);
+            Bitmap larger=Bitmap.createScaledBitmap(crop,sw*factor,sh*factor,true);
+            crop.recycle();crop=larger;
+        }
         try{
             return Tasks.await(client.process(InputImage.fromBitmap(crop,0)),4,TimeUnit.SECONDS)
                     .getText().replaceAll("\\s","");
@@ -38,8 +45,8 @@ final class Reader {
         }
         return 0;
     }
-    record Result(Scene scene,boolean free,String name,String action,long seconds,java.util.List<Scene.Row> rows,java.util.Map<String,String> catalog,Scene.Point armoryLink){}
-    Result analyze(Bitmap raw,boolean checkIdle)throws Exception{
+    record Result(Scene scene,boolean free,String name,String action,long seconds,java.util.List<Scene.Row> rows,java.util.Map<String,String> catalog,Scene.Point armoryLink,Catalog.Offer offer){}
+    Result analyze(Bitmap raw,boolean checkIdle,String buildTarget)throws Exception{
         int width=Scene.contentWidth(raw.getWidth(),raw.getHeight());
         int inset=Scene.inset(raw.getWidth(),raw.getHeight());
         Bitmap small=Bitmap.createScaledBitmap(raw,width,Scene.H,true);
@@ -53,8 +60,10 @@ final class Reader {
         String name="",action="";
         java.util.Map<String,String> catalog=java.util.Collections.emptyMap();
         Scene.Point armoryLink=null;
+        Catalog.Offer offer=null;
         if(Catalog.menu(s)){
-            catalog=Catalog.read(s,this,raw);
+            if(buildTarget.isEmpty())catalog=Catalog.read(s,this,raw);
+            else offer=Catalog.offer(s,this,raw,buildTarget);
         }else if(s.advisor()&&checkIdle){
             String words=s.inset>100?read(raw,s.inset+136,137,176,69,false):read(raw,140,98,208,72,false);
             free=Rules.freeWorker(words);
@@ -113,6 +122,6 @@ final class Reader {
             String original=read(raw,294,89,320,49,false).replaceAll("[^一-龥0-9]","");
             if(Plan.KNOWN.contains(original))name=original;
         }
-        return new Result(s,free||s.workerIcon(),name,action,seconds,rows,catalog,armoryLink);
+        return new Result(s,free||s.workerIcon(),name,action,seconds,rows,catalog,armoryLink,offer);
     }
 }

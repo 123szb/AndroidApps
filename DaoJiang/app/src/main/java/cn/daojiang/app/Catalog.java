@@ -9,8 +9,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import static cn.daojiang.app.Scene.*;
 
-/** Read the construction menu. Card centers are only for OCR, never for taps. */
+/** Re-read one specific 0/N card before entering the game's placement preview. */
 final class Catalog {
+    record Offer(String name,Point point,long seconds){}
     private static final int[] TABS={375,562,750,938};
     private static final Pattern UNLOCK=Pattern.compile("司令部升至([1-9][0-9]?)级以解锁");
     private static final Pattern COUNT=Pattern.compile("([0-9]{1,2})/([1-9][0-9]?)$");
@@ -80,6 +81,25 @@ final class Catalog {
             if(name==null)continue;
             String status=classify(words.substring(name.length()),grey);
             if(status!=null)result.put(name,status);
+        }
+        return result;
+    }
+
+    static Offer offer(Scene s,Reader reader,Bitmap raw,String target)throws Exception{
+        if(tab(s)<0||!Plan.BUILDINGS.contains(target))return null;
+        Offer result=null;
+        for(int x:centers(s)){
+            if(!Placement.ordinaryCard(s,x))continue;
+            String words=card(raw,reader,x,false).replace('／','/');
+            if(!target.equals(title(words))||!words.substring(target.length()).matches("0/[1-9][0-9]?"))continue;
+            long seconds=reader.time(raw,x-90,519,90,15);
+            if(seconds==0)seconds=reader.time(raw,x-90,518,56,17);
+            if(seconds==0){
+                String clock=reader.read(raw,x-90,505,116,29,false);
+                seconds=Rules.seconds(clock.replaceFirst("^建造时间[：:]?",""));
+            }
+            if(seconds<=0||seconds>7*86400||result!=null)return null;
+            result=new Offer(target,new Point(x,389),seconds);
         }
         return result;
     }

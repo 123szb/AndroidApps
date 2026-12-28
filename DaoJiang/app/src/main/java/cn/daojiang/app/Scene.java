@@ -127,7 +127,14 @@ final class Scene {
                     ||cx>387&&cx<548&&cy>=448)continue;
             int sea=count(cx-49,cy-13,99,Math.min(62,H-cy+13),c->g(c)>117&&b(c)>125&&r(c)<109&&g(c)>r(c)+43&&b(c)>r(c)+43&&b(c)-g(c)<34);
             int land=count(cx-61,cy-19,123,Math.min(69,H-cy+19),c->g(c)>94&&g(c)>r(c)+17&&r(c)>b(c)+25);
-            if(sea>370||land<100)continue;
+            if(sea>370)continue;
+            // Winter islands replace grass with blue-white snow. Require a
+            // broad patch around the bubble, well above the size of its paper.
+            if(land<100){
+                Test snow=c->r(c)>155&&b(c)>175&&g(c)>r(c)&&b(c)>r(c)
+                        &&g(c)-r(c)<30&&b(c)-r(c)<39;
+                if(sea>115||count(cx-61,cy-19,123,Math.min(69,H-cy+19),snow)<1800)continue;
+            }
             int gold=count(cx-8,cy-9,17,17,c->r(c)>226&&g(c)>143&&g(c)<240&&b(c)<77);
             int wood=count(cx-9,cy-8,19,16,WOOD);
             int stone=count(cx-9,cy-8,19,16,c->r(c)>161&&r(c)-g(c)>14&&r(c)-g(c)<53&&g(c)-b(c)>9&&g(c)-b(c)<34);

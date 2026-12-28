@@ -6,7 +6,7 @@ import static cn.daojiang.app.IslandService.now;
 
 /** One foreground visit. Every action requires a new frame from the same game window. */
 final class Visit {
-    enum Step { OPEN, CLEAR, ADVISOR, LIST, SELECT, DETAIL, VERIFY, PRODUCTION, GRID, INFO, RESEARCH, AFTER_RESEARCH, CATALOG, ARM_GRID, ARM_INFO, ARM_DETAIL, ARM_VERIFY, EXIT }
+    enum Step { OPEN, CLEAR, ADVISOR, LIST, SELECT, DETAIL, VERIFY, PRODUCTION, GRID, INFO, RESEARCH, AFTER_RESEARCH, CATALOG, BUILD_MENU, PLACE, CANCEL_NEW, CHECK_NEW, ARM_GRID, ARM_INFO, ARM_DETAIL, ARM_VERIFY, EXIT }
     private final IslandService service;
     private final Plan plan;
     private final boolean dry;
@@ -30,6 +30,12 @@ final class Visit {
     private boolean entered;
     private long provisional,armAt,observedArmory;
     private final Map<String,String> inventory=new LinkedHashMap<>();
+    private final Map<String,Integer> sourceTabs=new HashMap<>();
+    private final Set<String> missing=new HashSet<>();
+    private Catalog.Offer offer;
+    private Placement placement;
+    private boolean constructing;
+    private int seek;
     private final Set<Integer> tabs=new HashSet<>();
     private int menuTries,slides,armIndex,armScrolls,offerCloses;
     private boolean catalogDone,findingArmory,armDone,buildingDone,plantDone;
@@ -38,12 +44,16 @@ final class Visit {
     private final Set<String> armSkipped=new HashSet<>();
     private int previousGrid;
     private final List<String> startedOrder;
-    boolean canSlideCatalog(){return step==Step.CATALOG&&scene!=null&&Catalog.menu(scene);}
-    boolean canRetryNetwork(){return reconnects<2&&!checking&&step!=Step.AFTER_RESEARCH&&step!=Step.ARM_VERIFY;}
+    private final boolean single;
+    String buildTarget(){return step==Step.BUILD_MENU?wanted:"";}
+    boolean canSlideCatalog(){return (step==Step.CATALOG||step==Step.BUILD_MENU||step==Step.CHECK_NEW)&&scene!=null&&Catalog.menu(scene);}
+    boolean canRetryNetwork(){return reconnects<2&&!checking&&step!=Step.PLACE&&step!=Step.AFTER_RESEARCH&&step!=Step.ARM_VERIFY;}
     void reconnecting(){
         reconnects++;advance(Step.OPEN);scanned=false;loggedIn=false;findingPlant=false;best=null;
         pages.clear();levels.clear();candidates.clear();initialJobs.clear();seenHome=0;stable=0;entered=false;
         ownBuildingBusy|=verified;pending=null;findingArmory=false;
+        constructing=false;offer=null;placement=null;missing.clear();inventory.clear();sourceTabs.clear();
+        tabs.clear();catalogDone=false;menuTries=0;
     }
     long recheckAt(){
         long due=now()+120000;
@@ -56,23 +66,37 @@ final class Visit {
     private String target="";
     private static final String PLANT="原型部队工厂";
 
-    Visit(IslandService service,int mode){
+    Visit(IslandService service,int mode,String previewKey){
         this.service=service;plan=service.plan;dry=mode==Rules.PREVIEW;
-        startedOrder=plan.ordered();
-        troop=plan.troop();
+        single=dry&&Plan.BUILDINGS.contains(previewKey);
+        startedOrder=single?Collections.singletonList(previewKey):plan.ordered();
+        troop=single?-1:plan.troop();
         long epoch=System.currentTimeMillis();
         long labLeft=plan.p.getLong("lab",0)-epoch, buildLeft=plan.p.getLong("build",0)-epoch;
         long armLeft=plan.p.getLong("armory",0)-epoch;
         if(startedOrder.stream().anyMatch(Plan.ARMORY::contains)&&armLeft>1500)armAt=now()+armLeft;
         armDone=!dry&&armAt>0;
         labAt=troop>=0&&labLeft>1500?now()+labLeft:0;
-        buildAt=buildLeft>1000?now()+buildLeft:0;
+        buildAt=buildLeft>1000&&wantsBuilding()?now()+buildLeft:0;
         ownBuildingBusy=buildAt>0;
         tryResearch=troop>=0&&(dry||labAt<=now()+1500);
     }
     boolean checkIdle(){return !checking&&!scanned;}
+    private boolean wantsBuilding(){return startedOrder.stream().anyMatch(Plan.BUILDINGS::contains);}
     void retry(String reason){
-        if(++retry>(step==Step.OPEN?25:4))fail(reason);
+        if(++retry>(step==Step.OPEN?45:4)){
+            // An unavailable entry must not block the other queues. A submitted
+            // but unverified action still takes the hard stop path below.
+            if(!checking&&(step==Step.SELECT||step==Step.DETAIL||step==Step.ARM_GRID
+                    ||step==Step.ARM_INFO||step==Step.ARM_DETAIL||step==Step.GRID
+                    ||step==Step.INFO||step==Step.PRODUCTION||step==Step.RESEARCH)){
+                notes.add(reason);
+                if(findingArmory)armDone=true;
+                else if(findingPlant)plantDone=true;
+                else skipped.add(wanted);
+                next();
+            }else fail(reason);
+        }
         else service.read(step==Step.OPEN?1300:750);
     }
     private String result(){
@@ -86,8 +110,11 @@ final class Visit {
         else service.finishVisit(result(),Math.min(now()+300000,deadline(300000)));
     }
     private long deadline(long fallback){
-        long first=labAt<=0?armAt:armAt<=0?labAt:Math.min(labAt,armAt);
-        return Rules.nextCheck(now(),buildAt,first,fallback);
+        long time=now(),later=time+fallback;
+        boolean wantsArm=startedOrder.stream().anyMatch(k->Plan.ARMORY.contains(k)
+                &&plan.p.getInt("at."+k,0)<plan.limit(k));
+        return Rules.nextVisit(time,fallback,buildAt>0?buildAt:wantsBuilding()?later:0,
+                labAt>0?labAt:plan.troop()>=0?later:0,armAt>0?armAt:wantsArm?later:0);
     }
     private void done(){
         if(notes.isEmpty())notes.add("没有符合计划的升级");
@@ -107,9 +134,15 @@ final class Visit {
         Scene.Point here=new Scene.Point(x,y);
         if(Catalog.menu(scene)){
             if(y!=endY)return false;
+            if(step==Step.PLACE&&constructing&&offer!=null&&here.equals(offer.point()))
+                return mayBuild()&&Placement.ordinaryCard(scene,x)&&Catalog.tab(scene)==sourceTabs.getOrDefault(wanted,-1);
             if(x==660&&y==168)return true;
             for(int i=0;i<3;i++)if(here.equals(Catalog.tabButton(i)))return true;
             return false;
+        }
+        if(placement!=null&&(step==Step.CANCEL_NEW||step==Step.CHECK_NEW)){
+            Placement live=Placement.find(scene);
+            return y==endY&&placement.matches(live)&&live.allows(here,dry,permit&&checking&&mayBuild());
         }
         if(Armory.grid(scene)){
             if(y!=endY)return x==513&&y==453&&endY==186;
@@ -132,14 +165,14 @@ final class Visit {
         if(scene.enterGame()!=null)return entered&&step==Step.OPEN&&new Scene.Point(x,y).equals(scene.enterGame());
         if(scene.login())return x==660&&y==491;
         if(!scene.home())return false;
-        return step==Step.CATALOG&&here.equals(Catalog.hammer(scene))
+        return (step==Step.CATALOG||step==Step.BUILD_MENU||step==Step.CHECK_NEW)&&here.equals(Catalog.hammer(scene))
                 ||step==Step.ARM_GRID&&here.equals(Armory.magnifier(scene))
                 ||here.equals(scene.assistant())||here.equals(scene.arrow())||here.equals(scene.factoryIcon())
                 ||!dry&&step==Step.OPEN&&here.equals(pending)&&scene.drops().contains(here);
     }
     void process(Reader.Result d){
         scene=d.scene();permit=false;link=d.armoryLink();
-        if(!startedOrder.equals(plan.ordered())){
+        if(!single&&!startedOrder.equals(plan.ordered())){
             service.stop("勾选顺序已改变，请重新开始");return;
         }
 
@@ -166,6 +199,12 @@ final class Visit {
                 loggedIn=true;service.say("登陆岛屿");tap(660,491,step,3300);return;
             }
             if(!scene.home()){retry("未识别到主岛");return;}
+            if(Placement.find(scene)!=null){fail("主岛正在摆放建筑，请先处理");return;}
+            if(constructing&&step==Step.CLEAR){
+                Scene.Point hammer=Catalog.hammer(scene);
+                if(hammer==null){skipNew("未找到建造入口");return;}
+                tap(hammer.x(),hammer.y(),Step.BUILD_MENU,900);return;
+            }
             if(step==Step.OPEN){
                 if(seenHome++==0){service.read(2600);return;}
                 if(!dry&&tapped.size()<18){
@@ -188,6 +227,14 @@ final class Visit {
         }
         switch(step){
             case CATALOG -> catalog(d);
+            case BUILD_MENU -> seekCard(d);
+            case PLACE -> place();
+            case CANCEL_NEW -> {
+                if(!scene.home()||Placement.find(scene)!=null){retry("请核对是否退出摆放");return;}
+                notes.add(wanted+"可新建 · "+Rules.duration(seconds)+"，已取消摆放");
+                buildingDone=true;next();
+            }
+            case CHECK_NEW -> checkNew(d);
             case ARM_GRID -> armGrid();
             case ARM_INFO -> armInfo(d);
             case ARM_DETAIL -> detail(d,true);
@@ -305,14 +352,22 @@ final class Visit {
             else skipped.add(wanted);
             next();return;
         }
-        if(levels.isEmpty()&&inventory.isEmpty()){fail("无法读取建筑名称和等级");return;}
+        if(levels.isEmpty()&&inventory.isEmpty()){
+            if(startedOrder.stream().noneMatch(Plan.ARMORY::contains)){fail("无法读取建筑名称和等级");return;}
+            notes.add("建筑列表未读到，继续检查研究所");free=false;
+        }
         plan.save(levels,inventory);scanned=true;
-        if(!free&&!dry){
+        if(!free&&!dry&&wantsBuilding()){
             notes.add("等待建筑工人");
             if(buildAt==0)buildAt=now()+300000;
         }
-        for(String key:startedOrder)if(Plan.BUILDINGS.contains(key)&&Plan.unavailable(plan.availability(key))){
-            notes.add(Plan.display(key)+plan.availability(key));break;
+        boolean lockNoted=false;
+        for(String key:startedOrder)if(Plan.BUILDINGS.contains(key)){
+            if(Priority.missing(inventory.get(key),levels.containsKey(key),initialJobs.contains(key))
+                    &&sourceTabs.containsKey(key))missing.add(key);
+            if(!lockNoted&&plan.availability(key).startsWith("未解锁")){
+                notes.add(Plan.display(key)+plan.availability(key));lockNoted=true;
+            }
         }
         next();
     }
@@ -324,7 +379,19 @@ final class Visit {
             retry("未能确认建造菜单");return;
         }
         int tab=Catalog.tab(scene);
-        inventory.putAll(d.catalog());
+        for(Map.Entry<String,String> entry:d.catalog().entrySet()){
+            String name=entry.getKey(),state=entry.getValue();
+            if(tab<0)continue;
+            String previous=inventory.getOrDefault(name,"");
+            if(state.startsWith("未解锁")&&previous.startsWith("未解锁")){
+                if(state.length()>previous.length())inventory.put(name,state);
+                continue;
+            }
+            if(inventory.containsKey(name)&&!state.equals(inventory.get(name))){
+                sourceTabs.remove(name);inventory.put(name,"状态待核对");continue;
+            }
+            sourceTabs.put(name,tab);inventory.put(name,state);
+        }
         if(tab>=0&&tabs.add(tab)){slides=0;service.say("识别建造菜单 · "+tabs.size()+"/3");}
         if(tab>=0&&slides++<(tab==1?2:1)){service.slideCatalog();return;}
         for(int i=0;i<3;i++)if(!tabs.contains(i)){
@@ -334,6 +401,84 @@ final class Visit {
         }
         catalogDone=true;
         tap(660,168,Step.OPEN,970);
+    }
+    private boolean mayBuild(){
+        return constructing&&!buildingDone&&free&&!ownBuildingBusy
+                &&(single&&dry||startedOrder.equals(plan.ordered())&&plan.enabled(wanted))
+                &&plan.limit(wanted)>=1&&Plan.BUILDINGS.contains(wanted)
+                &&missing.contains(wanted)&&sourceTabs.containsKey(wanted)&&offer!=null
+                &&wanted.equals(offer.name())&&offer.seconds()==seconds&&seconds>0;
+    }
+    private void skipNew(String reason){
+        notes.add(wanted+"暂不建造，"+reason);
+        skipped.add(wanted);next();
+    }
+    private boolean findTab(){
+        int required=sourceTabs.getOrDefault(wanted,-1);
+        if(required<0){fail("缺少建造分类");return false;}
+        if(Catalog.tab(scene)==required)return true;
+        if(++retry>3){fail("未找到建造分类");return false;}
+        Scene.Point p=Catalog.tabButton(required);
+        service.gesture(p.x(),p.y(),p.y(),60,890);return false;
+    }
+    private boolean seekMore(){
+        // A reopened carousel may remember the last scroll position.
+        if(seek>=4)return false;
+        if(seek++<2)service.rewindCatalog();else service.slideCatalog();
+        return true;
+    }
+    private void seekCard(Reader.Result d){
+        if(!Catalog.menu(scene)){retry("未能重开建造菜单");return;}
+        if(!findTab())return;
+        if(!free||ownBuildingBusy){skipNew("工人忙");return;}
+        if(d.offer()==null){
+            if(offer!=null){skipNew("卡片已发生变化");return;}
+            if(!seekMore())skipNew("未确认零座、普通资源和时长");
+            return;
+        }
+        if(offer==null){
+            offer=d.offer();seconds=offer.seconds();service.say("核对新建"+wanted+" · "+Rules.duration(seconds));
+            service.read(490);return;
+        }
+        if(!offer.equals(d.offer())||!mayBuild()){skipNew("未通过二次核对");return;}
+        Scene.Point p=offer.point();
+        tap(p.x(),p.y(),Step.PLACE,1050);
+    }
+    private void place(){
+        Placement current=Placement.find(scene);
+        if(current==null){retry("没有确认绿色空地，未提交建造");return;}
+        if(placement==null){placement=current;service.read(490);return;}
+        if(!placement.matches(current)||!mayBuild()){fail("摆放状态有变，未提交建造");return;}
+        placement=current;
+        if(dry){
+            Scene.Point cancel=current.cancel();
+            tap(cancel.x(),cancel.y(),Step.CANCEL_NEW,890);return;
+        }
+        checking=permit=true;seek=0;
+        provisional=now()+seconds*1000+5500;
+        Scene.Point confirm=current.confirm();
+        tap(confirm.x(),confirm.y(),Step.CHECK_NEW,2000);
+    }
+    private void checkNew(Reader.Result d){
+        placement=null;
+        if(!Catalog.menu(scene)){
+            Scene.Point hammer=Catalog.hammer(scene);
+            if(hammer==null||Placement.find(scene)!=null){retry("请核对新建筑是否开工");return;}
+            if(++retry>2){fail("未能复核已建数量");return;}
+            service.gesture(hammer.x(),hammer.y(),hammer.y(),60,980);return;
+        }
+        if(!findTab())return;
+        if(!"已建造".equals(d.catalog().get(wanted))){
+            if(!seekMore())fail("未确认"+wanted+"已建数量增加");
+            return;
+        }
+        verified=buildingDone=true;checking=false;buildAt=provisional;
+        remember("build",buildAt);
+        plan.p.edit().putString("state."+wanted,"新建中").apply();
+        if("研究所".equals(wanted))armDone=true;
+        if(PLANT.equals(wanted))plantDone=true;
+        notes.add(wanted+"已开始建造 · "+Rules.duration(seconds));
+        next();
     }
     private void remember(String key,long due){
         plan.p.edit().putLong(key,System.currentTimeMillis()+Math.max(0,due-now())).apply();
@@ -378,12 +523,12 @@ final class Visit {
         tap(860,119,Step.ARM_DETAIL,750);
     }
     private void next(){
-        stable=0;findingPlant=false;findingArmory=false;
-        best=buildingDone||!free&&!dry?null:Priority.first(startedOrder,candidates,skipped,plan::limit);
+        stable=0;findingPlant=false;findingArmory=false;constructing=false;offer=null;placement=null;seek=0;
+        best=buildingDone||!free&&!dry?null:Priority.job(startedOrder,candidates,missing,skipped,plan::limit);
         String building=best==null?null:best.name();
         for(String key:startedOrder){
             if(key.equals(building)){
-                wanted=key;
+                wanted=key;constructing=best.level()==0;
             }else if(!plantDone&&tryResearch&&key.equals(Plan.TROOPS[troop])){
                 if(Plan.unavailable(plan.availability(PLANT))){
                     notes.add(PLANT+plan.availability(PLANT));plantDone=true;continue;
@@ -397,7 +542,7 @@ final class Visit {
                 wanted="研究所";findingArmory=true;armTarget=key;
                 armIndex=armScrolls=previousGrid=0;
             }else continue;
-            service.say("第 "+plan.position(key)+" 项 · "+Plan.display(key));
+            service.say((single?"单项预演":Plan.QUEUES[Plan.queue(key)]+"第 "+plan.position(key)+" 项")+" · "+(constructing?"新建":"")+Plan.display(key));
             advance(Step.CLEAR);service.read(400);return;
         }
         exit();
@@ -416,7 +561,7 @@ final class Visit {
             retry("名称或等级不一致");return;
         }
         if(lab)plan.p.edit().putInt("at."+target,from).apply();
-        if(!plan.allowed(target,from)){
+        if(!plan.allowed(target,from)&&!(single&&dry&&startedOrder.contains(target)&&from<plan.limit(target))){
             notes.add(target+"已达上限或未选");
             if(findingArmory)armSkipped.add(target);
             else if(lab){troop=plan.troop();plantDone=troop<0;}

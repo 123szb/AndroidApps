@@ -37,8 +37,12 @@ final class Rules {
     // Zero means there is no pending job. A positive timestamp that passed
     // during another operation should trigger a quick recheck.
     static long nextCheck(long now,long build,long lab,long fallback){
-        long due=build>0?build:Long.MAX_VALUE;
-        if(lab>0)due=Math.min(due,lab);
+        return nextVisit(now,fallback,build,lab);
+    }
+    // Every selected queue has its own deadline, even if it has no job yet.
+    static long nextVisit(long now,long fallback,long... deadlines){
+        long due=Long.MAX_VALUE;
+        for(long time:deadlines)if(time>0)due=Math.min(due,time);
         return due==Long.MAX_VALUE?now+fallback:Math.max(now+12000,due);
     }
     static boolean viewport(int width,int height){

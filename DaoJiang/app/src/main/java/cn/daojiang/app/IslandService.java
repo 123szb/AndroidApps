@@ -30,6 +30,7 @@ public final class IslandService extends AccessibilityService {
     private int mode,epoch;
     private long wakeAt,started;
     private String previous="",message="";
+    private String previewKey="";
     private boolean wasOff,awaitUnlock,inGame,standby;
     boolean running,waking;
     private PowerManager.WakeLock cpu;
@@ -92,10 +93,15 @@ public final class IslandService extends AccessibilityService {
     }
     void start(int runMode){
         if(running)return;
+        previewKey="";
         mode=runMode;running=true;epoch++;
         plan.p.edit().putBoolean("active",true).putInt("mode",mode).remove("next").apply();
         showBar();say("准备检查主岛");
         later(1250,this::enter);
+    }
+    void previewBuilding(String key){
+        if(running||!Plan.BUILDINGS.contains(key))return;
+        start(Rules.PREVIEW);previewKey=key;
     }
     void stop(String reason){
         epoch++;running=false;awaitUnlock=false;waking=false;wakeAt=0;visit=null;
@@ -154,7 +160,7 @@ public final class IslandService extends AccessibilityService {
             inGame=false;started=now();
             cpu.acquire(195000L);
             plan.p.edit().remove("next").apply();
-            visit=new Visit(this,mode);
+            visit=new Visit(this,mode,previewKey);
             say("等待主岛");startActivity(game.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
             read(1150);
         }catch(Exception e){stop("无法打开"+Edition.SERVER);}
@@ -241,6 +247,7 @@ public final class IslandService extends AccessibilityService {
         }
         int ticket=epoch;
         boolean checkIdle=visit.checkIdle();
+        String buildTarget=visit.buildTarget();
         long time=now();
         TakeScreenshotCallback cb=new TakeScreenshotCallback(){
             @Override public void onSuccess(ScreenshotResult result){
@@ -251,7 +258,7 @@ public final class IslandService extends AccessibilityService {
                         Bitmap raw=hardware.copy(Bitmap.Config.ARGB_8888,false);hardware.recycle();
                         if(raw!=null)try{
                             if(raw.getWidth()==rect.width()&&raw.getHeight()==rect.height())
-                                data=reader.analyze(raw,checkIdle);
+                                data=reader.analyze(raw,checkIdle,buildTarget);
                         }finally{raw.recycle();}
                     }
                 }catch(Exception e){Log.w("DaoJiang","读取失败 "+e.getClass().getSimpleName());}
@@ -279,6 +286,9 @@ public final class IslandService extends AccessibilityService {
     }
     void slideCatalog(){
         gestureTo(920,425,340,425,740,1000);
+    }
+    void rewindCatalog(){
+        gestureTo(340,425,920,425,740,1000);
     }
     private void gestureTo(int x,int y,int endX,int endY,long duration,long settle){
         if(visit==null||!running)return;

@@ -16,9 +16,11 @@ final class Plan {
     static final String[] TROOPS={"弹雨战车","小怪加农炮2型","激光坦克2型","重型直升机","克隆步兵","极冻坦克",
             "营养医师","极冻炮手","震爆突击兵","守护者","工程师 · 第3排","西瓜炮手","超级烈焰战车","工程师 · 第4排","震爆投弹兵"};
     static final String[][] LAB_GROUPS={
-        {"常规部队","步兵","重机枪手","火箭炮手","土著勇士","坦克","医师","投弹兵","烈焰战车","激光突击兵",
-            "极冻先锋","迫击炮手","机甲","火箭直升机"},
-        {"战舰武器与支援","火炮","引导弹","医药包","震爆弹","多管火箭炮","烟雾弹","机器小怪"},
+        {"步兵类","步兵","重机枪手","火箭炮手","土著勇士","投弹兵","迫击炮手"},
+        {"重装与空军","坦克","烈焰战车","机甲","火箭直升机"},
+        {"特种部队","医师","激光突击兵","极冻先锋"},
+        {"战舰武器","火炮","震爆弹","多管火箭炮"},
+        {"战舰支援","引导弹","医药包","烟雾弹","机器小怪"},
         {"地雷","地雷","高爆地雷","震爆地雷"}
     };
     static final Set<String> BUILDINGS=new LinkedHashSet<>(),ARMORY=new LinkedHashSet<>(),KNOWN=new LinkedHashSet<>();
@@ -47,7 +49,9 @@ final class Plan {
         for(String key:order.split("\n"))if(KNOWN.contains(key)&&!names.contains(key))names.add(key);
         return names;
     }
-    int position(String name){return ordered().indexOf(name)+1;}
+    static final String[] QUEUES={"岛上建筑","原型部队","研究所"};
+    static int queue(String name){return BUILDINGS.contains(name)?0:ARMORY.contains(name)?2:1;}
+    int position(String name){return Priority.position(ordered(),name,Plan::queue);}
     int selected(){return ordered().size();}
     boolean enabled(String name){return position(name)>0;}
     void setEnabled(String name,boolean on){
