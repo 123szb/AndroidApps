@@ -1,0 +1,97 @@
+package cn.daojiang.app;
+
+import android.graphics.Bitmap;
+import com.google.android.gms.tasks.Tasks;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions;
+import java.util.concurrent.TimeUnit;
+
+/** Run on the single capture worker. Only small game regions are passed to local OCR. */
+final class Reader {
+    private TextRecognizer client;
+    void close(){ if(client!=null) client.close(); }
+    String read(Bitmap src,int x,int y,int w,int h,boolean inverse)throws Exception{
+        if(client==null)client=TextRecognition.getClient(new ChineseTextRecognizerOptions.Builder().build());
+        float scale=src.getHeight()/(float)Scene.H;
+        x-=Scene.inset(src.getWidth(),src.getHeight());
+        if(x<0||x+w>Scene.contentWidth(src.getWidth(),src.getHeight()))return "";
+        int sw=Math.round(scale*w),sh=Math.round(scale*h);
+        int[] data=new int[sw*sh];
+        src.getPixels(data,0,sw,Math.round(scale*x),Math.round(scale*y),sw,sh);
+        if(inverse)for(int i=0;i<data.length;i++){
+            int v=255-Math.min(Scene.r(data[i]),Math.min(Scene.g(data[i]),Scene.b(data[i])));
+            data[i]=0xff000000|(v*0x10101);
+        }
+        Bitmap crop=Bitmap.createBitmap(data,sw,sh,Bitmap.Config.ARGB_8888);
+        try{
+            return Tasks.await(client.process(InputImage.fromBitmap(crop,0)),4,TimeUnit.SECONDS)
+                    .getText().replaceAll("\\s","");
+        }finally{crop.recycle();}
+    }
+    long time(Bitmap src,int x,int y,int w,int h)throws Exception{
+        for(boolean inv:new boolean[]{true,false}){
+            String value=read(src,x,y,w,h,inv);
+            long s=Rules.seconds(value);
+            if(s>0)return s;
+        }
+        return 0;
+    }
+    record Result(Scene scene,boolean free,String name,String action,long seconds,java.util.List<Scene.Row> rows){}
+    Result analyze(Bitmap raw,boolean checkIdle)throws Exception{
+        int width=Scene.contentWidth(raw.getWidth(),raw.getHeight());
+        int inset=Scene.inset(raw.getWidth(),raw.getHeight());
+        Bitmap small=Bitmap.createScaledBitmap(raw,width,Scene.H,true);
+        int[] data=new int[Scene.W*Scene.H];
+        small.getPixels(data,Math.max(0,inset),Scene.W,Math.max(0,-inset),0,Math.min(width,Scene.W),Scene.H);
+        if(raw!=small)small.recycle();
+        Scene s=new Scene(data,inset);
+        java.util.ArrayList<Scene.Row> rows=new java.util.ArrayList<>();
+        boolean free=false;
+        long seconds=0;
+        String name="",action="";
+        if(s.advisor()&&checkIdle){
+            String words=s.inset>100?read(raw,s.inset+136,137,176,69,false):read(raw,140,98,208,72,false);
+            free=Rules.freeWorker(words);
+            if(!free){
+                words=read(raw,409,126,424,398,false);
+                free=Rules.freeWorker(words);
+            }
+        }else if(s.detail()){
+            action=read(raw,930,484,52,34,true);
+            if(!"升级".equals(action)) action=read(raw,930,484,52,34,false);
+            seconds=time(raw,688,481,67,39);
+            if(seconds==0)seconds=time(raw,693,481,62,39);
+            name=read(raw,294,89,320,49,true).replaceAll("[^一-龥0-9]","");
+        }else if(s.info()){
+            name=read(raw,294,89,320,49,true).replaceAll("[^一-龥0-9]","");
+        }else if(s.list()){
+            for(Scene.Row row:s.rows()){
+                String label=read(raw,364,row.y()-15,180,35,false).replaceAll("[^一-龥]","");
+                rows.add(new Scene.Row(row.y(),row.level(),row.busy(),s.rowLabel(row.y(),label)));
+                if(!row.busy())continue;
+                long remaining=time(raw,730,row.y()-15,233,31);
+                if(remaining>0&&(seconds==0||remaining<seconds))seconds=remaining;
+            }
+        }else if(s.busyFactory()){
+            seconds=time(raw,636,284,94,31);
+        }else if(s.enterGame()!=null){
+            Scene.Point p=s.enterGame();
+            for(boolean inv:new boolean[]{true,false}){
+                String heading=read(raw,617,82,86,51,inv);
+                action=read(raw,p.x()-56,p.y()-22,112,46,inv);
+                if("公告".equals(heading)&&"进入游戏".equals(action))break;
+                action="";
+            }
+        }else if(s.login()){
+            action=read(raw,601,468,116,43,false);
+        }
+        if((s.info()||s.detail())&&s.flameTitle())name="超级烈焰战车";
+        if((s.info()||s.detail())&&Plan.KNOWN.stream().noneMatch(name::equals)){
+            String original=read(raw,294,89,320,49,false).replaceAll("[^一-龥0-9]","");
+            if(Plan.KNOWN.contains(original))name=original;
+        }
+        return new Result(s,free||s.workerIcon(),name,action,seconds,rows);
+    }
+}

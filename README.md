@@ -14,6 +14,7 @@
 | 流影 | [LiuYing](./LiuYing/README.md) | [流影 0.1.1](./LiuYing/流影-0.1.1.apk) | 游戏和视频补帧实验版、悬浮帧率监测 |
 | 遥境 | [YaoJing](./YaoJing/README.md) | [遥境 0.7.1](./YaoJing/遥境-0.7.1.apk) | 扫码直连 IPv6，手机与平板均可离线语音输入到电脑，配套 [Windows 0.6.1](./YaoJing/Windows/YaoJing-0.6.1.exe) |
 | 静域 | [JingYu](./JingYu/README.md) | [静域 0.3](./JingYu/静域-0.3.apk) | 真实环境分段对比、录音滤波、多频反相预测与低频试听 |
+| 岛匠 | [DaoJiang](./DaoJiang/README.md) | [岛匠 1.0.4](./DaoJiang/岛匠-1.0.4.apk) | 海岛奇兵腾讯国服的建筑和原型部队升级计划、本机画面识别、预演与计时。自动操作有封号风险 |
 
 ## 应用内更新
 

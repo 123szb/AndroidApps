@@ -1,0 +1,301 @@
+package cn.daojiang.app;
+
+import android.accessibilityservice.*;
+import android.app.KeyguardManager;
+import android.content.*;
+import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
+import android.hardware.HardwareBuffer;
+import android.os.*;
+import android.util.Log;
+import android.view.*;
+import android.view.accessibility.*;
+import android.widget.*;
+import java.util.concurrent.*;
+
+
+public final class IslandService extends AccessibilityService {
+    static IslandService instance;
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final Reader reader=new Reader();
+    private final BroadcastReceiver unlocked=new BroadcastReceiver(){
+        @Override public void onReceive(Context c,Intent i){
+            if(awaitUnlock&&running&&!locked()){awaitUnlock=false;later(1200,IslandService.this::enter);}
+        }
+    };
+    Plan plan;
+    private TextView badge;
+    private Visit visit;
+    private int mode,epoch;
+    private long wakeAt,started;
+    private String previous="",message="";
+    private boolean wasOff,awaitUnlock,inGame,standby;
+    boolean running,waking;
+    private PowerManager.WakeLock cpu;
+
+    @Override protected void onServiceConnected(){
+        instance=this;
+        plan=new Plan(this);
+        registerReceiver(unlocked,new IntentFilter(Intent.ACTION_USER_PRESENT));
+        cpu=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"DaoJiang:Visit");
+        cpu.setReferenceCounted(false);
+        long due=plan.p.getLong("next",0);
+        if(due>0&&plan.p.getBoolean("active",false)&&plan.p.getInt("mode",-1)==Rules.LOOP
+                &&plan.p.getInt("boot",-1)==boot()){
+            mode=Rules.LOOP;running=true;showBar();waitUntil(due,"恢复计时");
+        }else if(plan.p.getBoolean("active",false))stop("服务重新连接，请手动开始");
+    }
+    private int boot(){return android.provider.Settings.Global.getInt(getContentResolver(),"boot_count",-2);}
+    private boolean locked(){
+        KeyguardManager k=getSystemService(KeyguardManager.class);
+        return k.isKeyguardLocked()||k.isDeviceLocked();
+    }
+    private boolean awake(){return getSystemService(PowerManager.class).isInteractive();}
+    static long now(){return SystemClock.elapsedRealtime();}
+    private String current(){
+        AccessibilityNodeInfo node=getRootInActiveWindow();
+        return node==null?"":String.valueOf(node.getPackageName());
+    }
+    private void later(long delay,Runnable r){
+        int token=epoch;
+        main.postDelayed(()->{if(token==epoch&&running)r.run();},delay);
+    }
+    String status(){
+        if(wakeAt>0)return message+" · "+Rules.duration(Math.max(0,(wakeAt-now()+999)/1000));
+        return message;
+    }
+    void say(String s){
+        message=s;
+        Log.i("DaoJiang",s);
+        if(badge!=null)badge.setText(status()+"  |  停止");
+    }
+    private void showBar(){
+        if(badge!=null)return;
+        TextView t=badge=new TextView(this);
+        float density=getResources().getDisplayMetrics().density;
+        int u=(int)(8*density);
+        t.setPadding(u*2,u,u*2,u);
+        t.setTextColor(Color.WHITE);t.setTextSize(13);
+        t.setMaxLines(1);t.setMaxWidth((int)(330*density));
+        t.setGravity(Gravity.CENTER);
+        GradientDrawable shape=new GradientDrawable();
+        shape.setCornerRadius(u*3);shape.setColor(0xee074d45);
+        t.setBackground(shape);
+        t.setOnClickListener(v->stop("已手动停止"));
+        WindowManager.LayoutParams p=new WindowManager.LayoutParams(-2,-2,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                PixelFormat.TRANSLUCENT);
+        p.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
+        getSystemService(WindowManager.class).addView(t,p);
+    }
+    void start(int runMode){
+        if(running)return;
+        mode=runMode;running=true;epoch++;
+        plan.p.edit().putBoolean("active",true).putInt("mode",mode).remove("next").apply();
+        showBar();say("准备检查主岛");
+        later(1250,this::enter);
+    }
+    void stop(String reason){
+        epoch++;running=false;awaitUnlock=false;waking=false;wakeAt=0;visit=null;
+        main.removeCallbacksAndMessages(null);
+        Bell.cancel(this);
+        if(cpu!=null&&cpu.isHeld())cpu.release();
+        if(badge!=null){getSystemService(WindowManager.class).removeView(badge);badge=null;}
+        if(plan!=null)plan.p.edit().remove("next").putBoolean("active",false).putString("last",reason).apply();
+        Log.i("DaoJiang",reason);
+    }
+    private void tick(){
+        if(wakeAt==0)return;
+        if(now()>=wakeAt){onBell();return;}
+        if(badge!=null)badge.setText(status()+"  |  停止");
+        later(Math.min(1000,wakeAt-now()),this::tick);
+    }
+    private void waitUntil(long due,String note){
+        epoch++;wakeAt=Math.max(due,now()+1000);
+        plan.p.edit().putLong("next",wakeAt).putInt("boot",boot()).apply();
+        say(note);
+        Bell.schedule(this,wakeAt);tick();
+    }
+    void onBell(){
+        if(!running||wakeAt==0)return;
+        if(wakeAt>now()+250){Bell.schedule(this,wakeAt);return;}
+        wakeAt=0;epoch++;Bell.cancel(this);enter();
+    }
+    private void enter(){
+        if(!running)return;
+        wasOff=!awake();
+        previous=current();
+        standby=Standby.visible;
+        if(wasOff){
+            waking=true;
+            try{startActivity(new Intent(this,Wake.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
+            catch(RuntimeException ignored){waking=false;}
+            later(2100,()->{waking=false;open();});
+        }else open();
+    }
+    private void open(){
+        if(!awake()||locked()){
+            awaitUnlock=true;
+            say("等待解锁");return;
+        }
+        if(current().equals("com.android.systemui")){
+            if(mode==Rules.LOOP)waitUntil(now()+60000,"等待设备空闲");else stop("请关闭系统面板后重试");
+            return;
+        }
+        try{
+            String version=getPackageManager().getPackageInfo(Rules.GAME,0).versionName;
+            if(!Rules.VERSION.equals(version)){stop("游戏版本变化，请重新适配");return;}
+            Intent game=getPackageManager().getLaunchIntentForPackage(Rules.GAME);
+            if(game==null){stop("未找到腾讯国服");return;}
+            inGame=false;started=now();
+            cpu.acquire(150000L);
+            plan.p.edit().remove("next").apply();
+            visit=new Visit(this,mode);
+            say("等待主岛");startActivity(game.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+            read(1150);
+        }catch(Exception e){stop("无法打开腾讯国服");}
+    }
+    void finishVisit(String note,long due){
+        epoch++;visit=null;
+        if(cpu.isHeld())cpu.release();
+        plan.p.edit().putString("last",note).apply();
+        if(mode==Rules.LOOP)Log.i("DaoJiang",note);
+        if(Rules.GAME.equals(current())&&!locked()){
+            boolean goHome=true;
+            if(Rules.GAME.equals(previous))goHome=false;
+            else if(!previous.isBlank()&&!previous.equals("com.android.systemui")){
+                try{
+                    Intent back=standby?new Intent(this,Standby.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                            :getPackageManager().getLaunchIntentForPackage(previous);
+                    if(back!=null){startActivity(back.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                            |Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));goHome=false;}
+                }catch(RuntimeException ignored){}
+            }
+            if(goHome)performGlobalAction(GLOBAL_ACTION_HOME);
+        }
+        boolean sleep=wasOff;
+        say("本轮结束");
+        later(850,()->{
+            if(sleep&&awake()&&(previous.equals(current())||current().equals("com.android.systemui")))
+                performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
+            if(mode==Rules.LOOP)waitUntil(Math.max(now()+12000,due),"下次检查");
+            else stop(note);
+        });
+    }
+    private Rect window(int id){
+        AccessibilityNodeInfo n=getRootInActiveWindow();
+        if(n==null||!Rules.GAME.contentEquals(String.valueOf(n.getPackageName()))||
+                n.getWindowId()!=id||!awake()||locked())return null;
+        Rect bounds=new Rect();n.getBoundsInScreen(bounds);
+        Rect screen=getSystemService(WindowManager.class).getMaximumWindowMetrics().getBounds();
+        if(!bounds.equals(screen)||!Rules.viewport(bounds.width(),bounds.height()))return null;
+        for(AccessibilityWindowInfo w:getWindows()){
+            if(w.getType()==AccessibilityWindowInfo.TYPE_INPUT_METHOD)return null;
+        }
+        return bounds;
+    }
+    private boolean retryNetwork(AccessibilityNodeInfo root){
+        if(visit==null||!visit.canRetryNetwork())return false;
+        if(root.findAccessibilityNodeInfosByText("连接中断").isEmpty()
+                ||root.findAccessibilityNodeInfosByText("与服务器连接中断，请检查您的网络连接并重试。").isEmpty())return false;
+        for(AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText("重试")){
+            if("重试".contentEquals(String.valueOf(node.getText()))&&node.isVisibleToUser()&&node.isEnabled()
+                    &&node.isClickable()&&"android.widget.Button".contentEquals(String.valueOf(node.getClassName()))
+                    &&Rules.GAME.equals(current())&&awake()&&!locked()
+                    &&node.performAction(AccessibilityNodeInfo.ACTION_CLICK)){
+                visit.reconnecting();say("重新连接游戏");read(4100);return true;
+            }
+        }
+        return false;
+    }
+    private int windowId;
+    private long frameTime;
+    private Rect frame;
+    void read(long delay){later(delay,this::capture);}
+    private void capture(){
+        if(visit==null)return;
+        if(now()-started>140000){visit.fail("本轮超时");return;}
+        AccessibilityNodeInfo n=getRootInActiveWindow();
+        if(n==null||!Rules.GAME.contentEquals(String.valueOf(n.getPackageName()))){
+            if(!inGame&&now()-started<18000){read(720);return;}
+            if(!awake()||locked()){awaitUnlock=true;say("等待解锁");return;}
+            if(inGame&&mode==Rules.LOOP){
+                long due=visit.recheckAt();
+                visit=null;if(cpu.isHeld())cpu.release();
+                waitUntil(due,"已离开游戏，下次检查");
+            }else if(inGame)stop("已离开游戏，操作停止");
+            else visit.fail("未能回到游戏");
+            return;
+        }
+        inGame=true;
+        if(retryNetwork(n))return;
+        int id=n.getWindowId();
+        Rect rect=window(id);
+        if(rect==null){
+            if(now()-started<10000){read(800);return;}
+            visit.fail("请在横屏全屏状态下运行游戏");return;
+        }
+        int ticket=epoch;
+        boolean checkIdle=visit.checkIdle();
+        long time=now();
+        TakeScreenshotCallback cb=new TakeScreenshotCallback(){
+            @Override public void onSuccess(ScreenshotResult result){
+                Reader.Result data=null;
+                try(HardwareBuffer buffer=result.getHardwareBuffer()){
+                    Bitmap hardware=Bitmap.wrapHardwareBuffer(buffer,result.getColorSpace());
+                    if(hardware!=null){
+                        Bitmap raw=hardware.copy(Bitmap.Config.ARGB_8888,false);hardware.recycle();
+                        if(raw!=null)try{
+                            if(raw.getWidth()==rect.width()&&raw.getHeight()==rect.height())
+                                data=reader.analyze(raw,checkIdle);
+                        }finally{raw.recycle();}
+                    }
+                }catch(Exception e){Log.w("DaoJiang","读取失败 "+e.getClass().getSimpleName());}
+                complete(data);
+            }
+            @Override public void onFailure(int code){complete(null);}
+            private void complete(Reader.Result result){
+                main.post(()->{
+                    if(ticket!=epoch||!running||visit==null)return;
+                    if(!rect.equals(window(id))){read(500);return;}
+                    if(result==null||now()-time>3200){visit.retry("画面过期或无法截取");return;}
+                    windowId=id;frameTime=time;frame=rect;
+                    visit.process(result);
+                });
+            }
+        };
+        later(7000,()->{if(frameTime<time&&visit!=null)visit.fail("读取超时");});
+        try{
+            if(Build.VERSION.SDK_INT>=34)takeScreenshotOfWindow(id,worker,cb);
+            else takeScreenshot(Display.DEFAULT_DISPLAY,worker,cb);
+        }catch(RuntimeException e){visit.fail("无法读取游戏画面");}
+    }
+    void gesture(int x,int y,int endY,long duration,long settle){
+        if(visit==null||!running)return;
+        if(!frame.equals(window(windowId))||now()-frameTime>1200){visit.fail("操作前画面已变化");return;}
+        if(!visit.allows(x,y,endY)){visit.fail("已阻止不匹配的操作");return;}
+        Path path=new Path();
+        float px=Scene.screenX(x,frame.width(),frame.height()),sy=frame.height()/(float)Scene.H;
+        if(px<4||px>=frame.width()-4){visit.fail("目标在可视范围外");return;}
+        path.moveTo(px,y*sy);if(endY!=y)path.lineTo(px,endY*sy);
+        GestureDescription gesture=new GestureDescription.Builder().addStroke(
+                new GestureDescription.StrokeDescription(path,0,duration)).build();
+        int ticket=epoch;
+        if(!dispatchGesture(gesture,new GestureResultCallback(){
+            @Override public void onCompleted(GestureDescription d){if(ticket==epoch&&running)read(settle);}
+            @Override public void onCancelled(GestureDescription d){if(ticket==epoch&&running)stop("手势中断，已停止");}
+        },main))stop("系统未接受手势");
+    }
+    @Override public void onAccessibilityEvent(AccessibilityEvent e){
+        if(awaitUnlock&&running&&awake()&&!locked()){awaitUnlock=false;later(1100,this::enter);}
+    }
+    @Override public void onInterrupt(){if(running)stop("服务被中断");}
+    @Override public void onDestroy(){
+        if(instance==this)instance=null;
+        if(running)stop("无障碍已关闭");
+        unregisterReceiver(unlocked);worker.execute(reader::close);worker.shutdown();
+        super.onDestroy();
+    }
+}

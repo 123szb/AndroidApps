@@ -1,0 +1,13 @@
+.gradle/
+.idea/
+*.iml
+local.properties
+**/build/
+*.jks
+*.keystore
+*.p12
+# Local development builds before the first public release
+/岛匠-1.0.apk
+/岛匠-1.0.1.apk
+/岛匠-1.0.2.apk
+/岛匠-1.0.3.apk

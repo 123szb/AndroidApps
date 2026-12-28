@@ -1,0 +1,11 @@
+<resources>
+    <string name="description">仅由你在岛匠中开始。识别国服海岛奇兵的游戏画面并模拟触摸，查看前台应用以便返回。画面在本机临时处理。悬浮条可随时停止。</string>
+    <string name="summary">识别建筑、收主岛产出并按时升级</string>
+    <style name="App" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F3F6F5</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:colorAccent">#006958</item>
+    </style>
+</resources>
