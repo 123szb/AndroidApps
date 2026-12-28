@@ -84,6 +84,45 @@ public final class Checks {
         require(new Scene(data).enterGame()==null);
         fill(data,475,436,129,40,0xfb7538);
         require(new Scene.Point(775,454).equals(new Scene(data).enterGame()));
+        // International home HUD omits the left rail. Its advisor is close to the edge.
+        Arrays.fill(data,0);
+        fill(data,30,530,40,30,0x73c7ef);
+        fill(data,1200,36,20,20,0xfd55f1);
+        fill(data,1249,520,30,30,0xffb311);
+        data[98*Scene.W+42]=0xfcaa83;
+        data[126*Scene.W+39]=0xec946b;
+        data[86*Scene.W+14]=data[130*Scene.W+14]=data[85*Scene.W+61]=0xd8d8cf;
+        data[102*Scene.W+34]=0x502708;
+        data[113*Scene.W+29]=0xb3785c;
+        require(!new Scene(data).home());
+        fill(data,1270,84,42,60,0x63bdea);
+        require(new Scene.Point(41,108).equals(new Scene(data).assistant()));
+        fill(data,943,125,43,390,0xebddb8);
+        data[99*Scene.W+977]=0x387388;
+        data[88*Scene.W+898]=0x38768b;
+        data[125*Scene.W+319]=0xe7d6b0;
+        data[99*Scene.W+590]=0xf1e1ba;
+        data[100*Scene.W+552]=0x3594af;
+        require(new Scene(data).list()&&!new Scene(data).advisor());
+        java.util.List<String> old=Arrays.asList("迫击炮","加农炮","狙击塔","司令部");
+        java.util.List<String> order=Priority.restore("狙击塔\n迫击炮\n狙击塔\n已移除",old);
+        require(order.equals(Arrays.asList("狙击塔","迫击炮","加农炮","司令部")));
+        require(Priority.restore("",old).equals(old));
+        java.util.List<Scene.Row> rows=Arrays.asList(new Scene.Row(140,1,false,"迫击炮"),
+            new Scene.Row(150,2,false,"加农炮"),new Scene.Row(220,6,false,"狙击塔"),
+            new Scene.Row(310,3,false,"狙击塔"),new Scene.Row(400,1,true,"狙击塔"));
+        java.util.Set<String> skipped=new java.util.HashSet<>();
+        require(Priority.first(order,rows,skipped,k->10).y()==310);
+        require(Priority.first(order,rows,skipped,k->k.equals("狙击塔")?3:10).y()==140);
+        order=Priority.change(order,"狙击塔",false);
+        require(order.get(0).equals("迫击炮")&&order.size()==3);
+        order=Priority.change(order,"狙击塔",true);
+        require(order.get(3).equals("狙击塔"));
+        require(Priority.change(order,"狙击塔",true).equals(order));
+        skipped.add("迫击炮");
+        require(Priority.first(order,rows,skipped,k->10).name().equals("加农炮"));
+        require(Priority.first(order,rows,skipped,k->1)==null);
+        require(Priority.first(Arrays.asList("司令部","狙击塔"),rows,skipped,k->10).name().equals("狙击塔"));
         System.out.println(checks+" checks passed");
     }
 }

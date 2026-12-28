@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">岛匠</string>
+    <string name="service_name">岛匠 · 建筑升级</string>
+    <string name="description">仅由你在岛匠中开始。识别国服海岛奇兵的游戏画面并模拟触摸，查看前台应用以便返回。画面在本机临时处理。悬浮条可随时停止。</string>
+</resources>

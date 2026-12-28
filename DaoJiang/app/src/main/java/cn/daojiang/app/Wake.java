@@ -15,7 +15,7 @@ public final class Wake extends Activity {
         if(s==null||!s.waking){finish();return;}
         TextView t=new TextView(this);
         t.setGravity(Gravity.CENTER);
-        t.setText("岛匠正在等待解锁\n解锁后会继续检查建筑");
+        t.setText(Edition.NAME+"正在等待解锁\n解锁后会继续检查建筑");
         setContentView(t);
         KeyguardManager k=getSystemService(KeyguardManager.class);
         if(k.isKeyguardLocked()&&!k.isDeviceLocked()) k.requestDismissKeyguard(this,null);

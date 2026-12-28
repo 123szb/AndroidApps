@@ -38,7 +38,7 @@ final class Reader {
         }
         return 0;
     }
-    record Result(Scene scene,boolean free,String name,String action,long seconds,java.util.List<Scene.Row> rows){}
+    record Result(Scene scene,boolean free,String name,String action,long seconds,java.util.List<Scene.Row> rows,java.util.Map<String,String> catalog,Scene.Point armoryLink){}
     Result analyze(Bitmap raw,boolean checkIdle)throws Exception{
         int width=Scene.contentWidth(raw.getWidth(),raw.getHeight());
         int inset=Scene.inset(raw.getWidth(),raw.getHeight());
@@ -51,18 +51,32 @@ final class Reader {
         boolean free=false;
         long seconds=0;
         String name="",action="";
-        if(s.advisor()&&checkIdle){
+        java.util.Map<String,String> catalog=java.util.Collections.emptyMap();
+        Scene.Point armoryLink=null;
+        if(Catalog.menu(s)){
+            catalog=Catalog.read(s,this,raw);
+        }else if(s.advisor()&&checkIdle){
             String words=s.inset>100?read(raw,s.inset+136,137,176,69,false):read(raw,140,98,208,72,false);
             free=Rules.freeWorker(words);
             if(!free){
                 words=read(raw,409,126,424,398,false);
                 free=Rules.freeWorker(words);
             }
+        }else if(s.advisor()){
+            for(int y:new int[]{169,280,396,497}){
+                if(s.count(860,y-20,80,40,Scene.LIME)<1100)continue;
+                String row=read(raw,413,y-39,422,75,false);
+                if(row.contains("研究所")&&(row.contains("空闲")||row.contains("闲置"))
+                        &&read(raw,864,y-23,75,44,true).startsWith("出发")){
+                    armoryLink=new Scene.Point(902,y);break;
+                }
+            }
         }else if(s.detail()){
             action=read(raw,930,484,52,34,true);
             if(!"升级".equals(action)) action=read(raw,930,484,52,34,false);
             seconds=time(raw,688,481,67,39);
             if(seconds==0)seconds=time(raw,693,481,62,39);
+            if(seconds==0)seconds=time(raw,677,481,78,39);
             name=read(raw,294,89,320,49,true).replaceAll("[^一-龥0-9]","");
         }else if(s.info()){
             name=read(raw,294,89,320,49,true).replaceAll("[^一-龥0-9]","");
@@ -74,6 +88,13 @@ final class Reader {
                 long remaining=time(raw,730,row.y()-15,233,31);
                 if(remaining>0&&(seconds==0||remaining<seconds))seconds=remaining;
             }
+        }else if(s.rewardOffer()){
+            action=read(raw,609,423,101,38,true);
+            if(!"观看广告".equals(action))action=read(raw,609,423,101,38,false);
+        }else if(Armory.magnifier(s)!=null){
+            Scene.Point lens=Armory.magnifier(s);
+            int y=lens.y()-53;
+            if(y>0)seconds=time(raw,lens.x()-33,y-12,95,27);
         }else if(s.busyFactory()){
             seconds=time(raw,636,284,94,31);
         }else if(s.enterGame()!=null){
@@ -92,6 +113,6 @@ final class Reader {
             String original=read(raw,294,89,320,49,false).replaceAll("[^一-龥0-9]","");
             if(Plan.KNOWN.contains(original))name=original;
         }
-        return new Result(s,free||s.workerIcon(),name,action,seconds,rows);
+        return new Result(s,free||s.workerIcon(),name,action,seconds,rows,catalog,armoryLink);
     }
 }

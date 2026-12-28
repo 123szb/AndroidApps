@@ -27,12 +27,15 @@ final class Scene {
         if(count(left+4,490,100,88,BLUE)<390 ||
                 count(right-190,17,166,121,PINK)<76 ||
                 count(right-111,487,108,105,c->r(c)>203&&g(c)>128&&b(c)<110)<285)return null;
-        for(int y=108;y<=217;y++)for(int x=Math.max(106,left+60);x<left+191;x++){
+        // The international HUD can omit the left rail of blue shortcuts.
+        boolean compactHud=count(right-70,67,64,138,BLUE)>750;
+        for(int y=90;y<=217;y++)for(int x=left+30;x<left+191;x++){
             if(!close(x+1,y-10,0xfcaa83,39)||!close(x-2,y+18,0xec946b,40)
                     ||!close(x-27,y-22,0xd8d8cf,25)||!close(x-27,y+22,0xd8d8cf,25)
                     ||!close(x+20,y-23,0xd8d8cf,25)||!close(x-7,y-6,0x502708,44)
                     ||!close(x-12,y+5,0xb3785c,48))continue;
-            if(count(x-105,y-48,49,90,BLUE)>480)return avatar=new Point(x,y);
+            if(x>=left+106&&count(x-105,y-48,49,90,BLUE)>480
+                    ||x<left+85&&compactHud)return avatar=new Point(x,y);
         }
         return null;
     }
@@ -70,13 +73,19 @@ final class Scene {
                 ||count(474,436,140,43,c->r(c)>190&&r(c)>g(c)+67&&b(c)<110)<2300)return null;
         return greenButton(692,427,870,484,153,56);
     }
+    boolean rewardOffer(){
+        return close(330,93,0x3a748b,22)&&close(965,90,0x3a748a,22)
+                &&close(974,107,0x364350,30)&&SAND.check(at(975,450))
+                &&count(586,417,147,53,LIME)>3300&&count(606,426,106,36,WHITE)>160
+                &&count(665,259,80,98,PINK)>70;
+    }
     boolean login(){
         return count(587,471,145,38,LIME)>2200&&count(594,475,130,32,WHITE)>155
                 &&count(539,394,251,37,c->r(c)<83&&g(c)<97&&b(c)<112)>4900
                 &&(inset>100||count(1153,19,81,32,BLUE)>500);
     }
     boolean panel(){
-        return close(977,99,0x377387,33)&&close(898,88,0x3698b1,32)
+        return close(977,99,0x377387,33)&&(close(898,88,0x3698b1,32)||close(898,88,0x38768b,24))
                 &&close(319,125,0xe5d4af,34)&&count(943,125,43,390,SAND)>11000;
     }
     boolean advisor(){return panel()&&close(590,99,0x3494af,31)&&SAND.check(at(552,100));}

@@ -1,0 +1,47 @@
+plugins {
+    id 'com.android.application' version '9.1.0'
+}
+
+android {
+    namespace = 'cn.daojiang.global'
+    compileSdk = 36
+    defaultConfig {
+        applicationId = 'cn.daojiang.global'
+        minSdk = 30
+        targetSdk = 36
+        versionCode = 3
+        versionName = '1.1.0'
+        manifestPlaceholders = [gamePackage: 'com.supercell.boombeach']
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    // Share the dashboard, recognition and timers. Keep separate identity,
+    // signing key, launcher icon, preferences and upgrade channel.
+    sourceSets {
+        main {
+            manifest.srcFile rootProject.file('app/src/main/AndroidManifest.xml')
+            java.srcDir rootProject.file('app/src/main/java')
+            java.srcDir rootProject.file('../shared/updater')
+            res.srcDir rootProject.file('app/src/main/res')
+        }
+    }
+    def signingDir = new File(System.getProperty('user.home'), '.android/daojiang-global')
+    def passwordFile = new File(signingDir, 'release.password')
+    if (passwordFile.isFile()) {
+        signingConfigs {
+            release {
+                storeFile = new File(signingDir, 'release.p12')
+                storePassword = passwordFile.text.trim()
+                keyAlias = 'daojiang-global'
+                keyPassword = storePassword
+            }
+        }
+        buildTypes.release.signingConfig = signingConfigs.release
+    }
+}
+
+dependencies {
+    implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'
+}

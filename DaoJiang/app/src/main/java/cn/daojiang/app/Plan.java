@@ -5,36 +5,90 @@ import android.content.SharedPreferences;
 import java.util.*;
 
 final class Plan {
-    static final String[] PRIORITY={"迫击炮","加农炮","狙击塔","火焰喷射器"};
+    static final String[] DEFAULTS={"迫击炮","加农炮","狙击塔","火焰喷射器"};
     static final String[][] GROUPS={
         {"防御建筑","迫击炮","加农炮","狙击塔","火焰喷射器","重机枪","火箭发射器","巨型加农炮","小怪发射器","震爆火箭炮","地堡","驻防哨站"},
         {"生产建筑","民房","锯木厂","采石场","铁矿厂"},
         {"储存建筑","木材库","石材库","钢材库","金库","保险库"},
-        {"进攻与支援","登陆艇","战舰","研究所","原型部队工厂","武器实验室","雕像建造所","神像仓库","雕刻工坊"},
+        {"进攻与支援","登陆艇","战舰","研究所","原型部队工厂","武器实验室","神庙","雕像建造所","神像仓库","雕刻工坊"},
         {"基地与探索","司令部","雷达","潜水艇"}
     };
     static final String[] TROOPS={"弹雨战车","小怪加农炮2型","激光坦克2型","重型直升机","克隆步兵","极冻坦克",
             "营养医师","极冻炮手","震爆突击兵","守护者","工程师 · 第3排","西瓜炮手","超级烈焰战车","工程师 · 第4排","震爆投弹兵"};
-    static String title(int index){return TROOPS[index].split(" · ")[0];}
-    int troop(){
-        if(enabled(TROOPS[12])&&p.getInt("at."+TROOPS[12],0)<limit(TROOPS[12]))return 12;
-        for(int i=0;i<TROOPS.length;i++)if(enabled(TROOPS[i])&&p.getInt("at."+TROOPS[i],0)<limit(TROOPS[i]))return i;
-        return -1;
+    static final String[][] LAB_GROUPS={
+        {"常规部队","步兵","重机枪手","火箭炮手","土著勇士","坦克","医师","投弹兵","烈焰战车","激光突击兵",
+            "极冻先锋","迫击炮手","机甲","火箭直升机"},
+        {"战舰武器与支援","火炮","引导弹","医药包","震爆弹","多管火箭炮","烟雾弹","机器小怪"},
+        {"地雷","地雷","高爆地雷","震爆地雷"}
+    };
+    static final Set<String> BUILDINGS=new LinkedHashSet<>(),ARMORY=new LinkedHashSet<>(),KNOWN=new LinkedHashSet<>();
+    static{
+        for(String[] group:GROUPS)BUILDINGS.addAll(Arrays.asList(group).subList(1,group.length));
+        for(String[] group:LAB_GROUPS)ARMORY.addAll(Arrays.asList(group).subList(1,group.length));
+        KNOWN.addAll(BUILDINGS);KNOWN.add(TROOPS[12]);KNOWN.addAll(Arrays.asList(TROOPS));KNOWN.addAll(ARMORY);
     }
-    static final Set<String> KNOWN=new LinkedHashSet<>();
-    static{KNOWN.addAll(Arrays.asList(TROOPS));for(String[] group:GROUPS)KNOWN.addAll(Arrays.asList(group).subList(1,group.length));}
+    // Keep the in-game name as the preference key so older plans still work.
+    static String display(String name){return "司令部".equals(name)?"大本营（司令部）":name;}
+    static String title(int index){return TROOPS[index].split(" · ")[0];}
+    private static final String ORDER="order.v1";
     final SharedPreferences p;
-    Plan(Context c){p=c.getSharedPreferences("plan",0);}
-    boolean primary(String name){return Arrays.asList(PRIORITY).contains(name);}
-    boolean enabled(String name){return KNOWN.contains(name)&&p.getBoolean("on."+name,primary(name));}
+    Plan(Context c){
+        p=c.getSharedPreferences("plan",0);
+        if(!p.contains(ORDER)){
+            // Older versions only stored checkboxes. Migrate without losing limits.
+            List<String> initial=new ArrayList<>();
+            for(String key:KNOWN)if(p.getBoolean("on."+key,Arrays.asList(DEFAULTS).contains(key)))initial.add(key);
+            p.edit().putString(ORDER,String.join("\n",initial)).apply();
+        }
+    }
+    List<String> ordered(){
+        String order=p.getString(ORDER,"");
+        ArrayList<String> names=new ArrayList<>();
+        for(String key:order.split("\n"))if(KNOWN.contains(key)&&!names.contains(key))names.add(key);
+        return names;
+    }
+    int position(String name){return ordered().indexOf(name)+1;}
+    int selected(){return ordered().size();}
+    boolean enabled(String name){return position(name)>0;}
+    void setEnabled(String name,boolean on){
+        if(!KNOWN.contains(name))return;
+        List<String> order=Priority.change(ordered(),name,on);
+        p.edit().putBoolean("on."+name,on).putString(ORDER,String.join("\n",order)).apply();
+    }
     int limit(String name){return p.getInt("to."+name,10);}
     boolean allowed(String name,int level){return enabled(name)&&level>0&&level<limit(name);}
-    int rank(String name,int level){return (primary(name)?0:10000)+level*100+new ArrayList<>(KNOWN).indexOf(name);}
-    int selected(){int n=0;for(String name:KNOWN)if(enabled(name))n++;return n;}
-    void save(Map<String,Integer> levels){
-        if(levels.isEmpty())return;
+    int troop(){
+        for(String name:ordered()){
+            int index=Arrays.asList(TROOPS).indexOf(name);
+            if(index>=0&&p.getInt("at."+name,0)<limit(name))return index;
+        }
+        return -1;
+    }
+    String availability(String name){
+        if(ARMORY.contains(name)){
+            String state=p.getString("state.研究所","");
+            if(unavailable(state))return "研究所"+state;
+        }else if(Arrays.asList(TROOPS).contains(name)){
+            String state=p.getString("state.原型部队工厂","");
+            if(unavailable(state))return "原型部队工厂"+state;
+        }
+        return p.getString("state."+name,"");
+    }
+    static boolean unavailable(String state){
+        return state.startsWith("未建造")||state.startsWith("未解锁");
+    }
+    void save(Map<String,Integer> levels,Map<String,String> catalog){
+        if(levels.isEmpty()&&catalog.isEmpty())return;
         SharedPreferences.Editor e=p.edit();
-        for(String name:KNOWN)if(!Arrays.asList(TROOPS).contains(name))if(levels.containsKey(name))e.putInt("at."+name,levels.get(name));else e.remove("at."+name);
+        for(String name:BUILDINGS){
+            if(levels.containsKey(name)){
+                e.putInt("at."+name,levels.get(name)).remove("state."+name);
+            }else{
+                String state=catalog.getOrDefault(name,"未列出可升级项");
+                if(unavailable(state))e.remove("at."+name);
+                e.putString("state."+name,state.equals("已建造")?"已建造 · 暂无可升级项":state);
+            }
+        }
         e.putLong("seen",System.currentTimeMillis()).apply();
     }
 }

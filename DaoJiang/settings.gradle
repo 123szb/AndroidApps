@@ -17,3 +17,5 @@ dependencyResolutionManagement {
 
 rootProject.name = 'DaoJiang'
 include ':app'
+include ':international'
+project(':international').projectDir = file('../DaoJiangGlobal/app')

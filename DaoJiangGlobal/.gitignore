@@ -1,0 +1,11 @@
+.gradle/
+.idea/
+*.iml
+local.properties
+**/build/
+*.p12
+*.jks
+*.keystore
+# Local verification builds
+/岛匠国际版-1.0.0.apk
+/岛匠国际版-1.0.1.apk

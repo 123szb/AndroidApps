@@ -4,8 +4,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class Rules {
-    static final String GAME="com.tencent.tmgp.supercell.boombeach";
-    static final String VERSION="74.3.1";
     static final int PREVIEW=0, ONCE=1, LOOP=2;
     private static final Pattern TIME=Pattern.compile("(?:(\\d+)天)?(?:(\\d+)(?:小时|时))?(?:(\\d+)分(?:钟)?)?(?:(\\d+)秒)?");
     static long seconds(String word){

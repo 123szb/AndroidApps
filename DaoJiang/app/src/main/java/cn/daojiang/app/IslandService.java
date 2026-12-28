@@ -80,7 +80,7 @@ public final class IslandService extends AccessibilityService {
         t.setMaxLines(1);t.setMaxWidth((int)(330*density));
         t.setGravity(Gravity.CENTER);
         GradientDrawable shape=new GradientDrawable();
-        shape.setCornerRadius(u*3);shape.setColor(0xee074d45);
+        shape.setCornerRadius(u*3);shape.setColor(Edition.INTERNATIONAL?0xee144a86:0xee074d45);
         t.setBackground(shape);
         t.setOnClickListener(v->stop("已手动停止"));
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(-2,-2,
@@ -140,31 +140,33 @@ public final class IslandService extends AccessibilityService {
             awaitUnlock=true;
             say("等待解锁");return;
         }
-        if(current().equals("com.android.systemui")){
-            if(mode==Rules.LOOP)waitUntil(now()+60000,"等待设备空闲");else stop("请关闭系统面板后重试");
+        String foreground=current();
+        if(foreground.equals("com.android.systemui")||
+                foreground.equals(Edition.INTERNATIONAL?"com.tencent.tmgp.supercell.boombeach":"com.supercell.boombeach")){
+            if(mode==Rules.LOOP)waitUntil(now()+60000,"等待设备空闲");else stop("请先返回桌面后重试");
             return;
         }
         try{
-            String version=getPackageManager().getPackageInfo(Rules.GAME,0).versionName;
-            if(!Rules.VERSION.equals(version)){stop("游戏版本变化，请重新适配");return;}
-            Intent game=getPackageManager().getLaunchIntentForPackage(Rules.GAME);
-            if(game==null){stop("未找到腾讯国服");return;}
+            String version=getPackageManager().getPackageInfo(Edition.GAME,0).versionName;
+            if(!Edition.VERSION.equals(version)){stop("游戏版本变化，请重新适配");return;}
+            Intent game=getPackageManager().getLaunchIntentForPackage(Edition.GAME);
+            if(game==null){stop("未找到"+Edition.SERVER);return;}
             inGame=false;started=now();
-            cpu.acquire(150000L);
+            cpu.acquire(195000L);
             plan.p.edit().remove("next").apply();
             visit=new Visit(this,mode);
             say("等待主岛");startActivity(game.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
             read(1150);
-        }catch(Exception e){stop("无法打开腾讯国服");}
+        }catch(Exception e){stop("无法打开"+Edition.SERVER);}
     }
     void finishVisit(String note,long due){
         epoch++;visit=null;
         if(cpu.isHeld())cpu.release();
         plan.p.edit().putString("last",note).apply();
         if(mode==Rules.LOOP)Log.i("DaoJiang",note);
-        if(Rules.GAME.equals(current())&&!locked()){
+        if(Edition.GAME.equals(current())&&!locked()){
             boolean goHome=true;
-            if(Rules.GAME.equals(previous))goHome=false;
+            if(Edition.GAME.equals(previous))goHome=false;
             else if(!previous.isBlank()&&!previous.equals("com.android.systemui")){
                 try{
                     Intent back=standby?new Intent(this,Standby.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
@@ -186,7 +188,7 @@ public final class IslandService extends AccessibilityService {
     }
     private Rect window(int id){
         AccessibilityNodeInfo n=getRootInActiveWindow();
-        if(n==null||!Rules.GAME.contentEquals(String.valueOf(n.getPackageName()))||
+        if(n==null||!Edition.GAME.contentEquals(String.valueOf(n.getPackageName()))||
                 n.getWindowId()!=id||!awake()||locked())return null;
         Rect bounds=new Rect();n.getBoundsInScreen(bounds);
         Rect screen=getSystemService(WindowManager.class).getMaximumWindowMetrics().getBounds();
@@ -203,7 +205,7 @@ public final class IslandService extends AccessibilityService {
         for(AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText("重试")){
             if("重试".contentEquals(String.valueOf(node.getText()))&&node.isVisibleToUser()&&node.isEnabled()
                     &&node.isClickable()&&"android.widget.Button".contentEquals(String.valueOf(node.getClassName()))
-                    &&Rules.GAME.equals(current())&&awake()&&!locked()
+                    &&Edition.GAME.equals(current())&&awake()&&!locked()
                     &&node.performAction(AccessibilityNodeInfo.ACTION_CLICK)){
                 visit.reconnecting();say("重新连接游戏");read(4100);return true;
             }
@@ -216,9 +218,9 @@ public final class IslandService extends AccessibilityService {
     void read(long delay){later(delay,this::capture);}
     private void capture(){
         if(visit==null)return;
-        if(now()-started>140000){visit.fail("本轮超时");return;}
+        if(now()-started>185000){visit.fail("本轮超时");return;}
         AccessibilityNodeInfo n=getRootInActiveWindow();
-        if(n==null||!Rules.GAME.contentEquals(String.valueOf(n.getPackageName()))){
+        if(n==null||!Edition.GAME.contentEquals(String.valueOf(n.getPackageName()))){
             if(!inGame&&now()-started<18000){read(720);return;}
             if(!awake()||locked()){awaitUnlock=true;say("等待解锁");return;}
             if(inGame&&mode==Rules.LOOP){
@@ -273,13 +275,19 @@ public final class IslandService extends AccessibilityService {
         }catch(RuntimeException e){visit.fail("无法读取游戏画面");}
     }
     void gesture(int x,int y,int endY,long duration,long settle){
+        gestureTo(x,y,x,endY,duration,settle);
+    }
+    void slideCatalog(){
+        gestureTo(920,425,340,425,740,1000);
+    }
+    private void gestureTo(int x,int y,int endX,int endY,long duration,long settle){
         if(visit==null||!running)return;
         if(!frame.equals(window(windowId))||now()-frameTime>1200){visit.fail("操作前画面已变化");return;}
-        if(!visit.allows(x,y,endY)){visit.fail("已阻止不匹配的操作");return;}
+        if(!(endX==x?visit.allows(x,y,endY):visit.canSlideCatalog())){visit.fail("已阻止不匹配的操作");return;}
         Path path=new Path();
         float px=Scene.screenX(x,frame.width(),frame.height()),sy=frame.height()/(float)Scene.H;
         if(px<4||px>=frame.width()-4){visit.fail("目标在可视范围外");return;}
-        path.moveTo(px,y*sy);if(endY!=y)path.lineTo(px,endY*sy);
+        path.moveTo(px,y*sy);if(endY!=y||endX!=x)path.lineTo(Scene.screenX(endX,frame.width(),frame.height()),endY*sy);
         GestureDescription gesture=new GestureDescription.Builder().addStroke(
                 new GestureDescription.StrokeDescription(path,0,duration)).build();
         int ticket=epoch;
