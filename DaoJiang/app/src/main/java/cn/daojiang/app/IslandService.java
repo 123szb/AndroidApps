@@ -80,10 +80,14 @@ public final class IslandService extends AccessibilityService {
         Log.i("DaoJiang",s);
         render();
     }
+    void updateTransparency(int percent){
+        if(badge!=null)badge.setAlpha(Rules.barAlpha(percent));
+    }
     private boolean showBar(){
         if(this!=instance)return false;
         if(badge!=null&&badge.isAttachedToWindow())return true;
         TaskBar t=new TaskBar(this,this::togglePause,this::checkNow,()->stop("已手动停止"));
+        t.setAlpha(Rules.barAlpha(plan.transparency()));
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(-2,-2,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,

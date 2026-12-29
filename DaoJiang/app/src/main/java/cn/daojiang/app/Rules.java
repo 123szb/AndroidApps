@@ -5,6 +5,10 @@ import java.util.regex.Pattern;
 
 final class Rules {
     static final int PREVIEW=0, LOOP=2;
+    static final int DEFAULT_TRANSPARENCY=30,MAX_TRANSPARENCY=90;
+    static float barAlpha(int transparency){
+        return (100-Math.max(0,Math.min(MAX_TRANSPARENCY,transparency)))/100f;
+    }
     private static final Pattern TIME=Pattern.compile("(?:(\\d+)天)?(?:(\\d+)(?:小时|时))?(?:(\\d+)分(?:钟)?)?(?:(\\d+)秒)?");
     static long seconds(String word){
         Matcher m=TIME.matcher(word.replaceAll("\\s","").replace('O','0').replace('o','0'));

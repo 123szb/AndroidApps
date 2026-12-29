@@ -12,6 +12,10 @@ public final class Checks {
         for(int i=0;i<height;i++)Arrays.fill(data,(y+i)*Scene.W+x,(y+i)*Scene.W+x+width,rgb);
     }
     public static void main(String[] args){
+        require(Rules.barAlpha(-1)==1f&&Rules.barAlpha(0)==1f);
+        require(Rules.barAlpha(Rules.DEFAULT_TRANSPARENCY)==.7f);
+        require(Rules.barAlpha(50)==.5f);
+        require(Rules.barAlpha(90)==.1f&&Rules.barAlpha(100)==.1f);
         VisitSchedule timer=new VisitSchedule();
         require(!timer.canCheck()&&!timer.checkNow()&&!timer.fire(100));
         timer.waitUntil(500);

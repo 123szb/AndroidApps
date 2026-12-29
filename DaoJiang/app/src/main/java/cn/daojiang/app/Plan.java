@@ -53,6 +53,8 @@ final class Plan {
     static int queue(String name){return BUILDINGS.contains(name)?0:ARMORY.contains(name)?2:1;}
     int position(String name){return Priority.position(ordered(),name,Plan::queue);}
     int selected(){return ordered().size();}
+    int transparency(){return p.getInt("barTransparency",Rules.DEFAULT_TRANSPARENCY);}
+    void setTransparency(int percent){p.edit().putInt("barTransparency",percent).apply();}
     boolean enabled(String name){return position(name)>0;}
     void setEnabled(String name,boolean on){
         if(!KNOWN.contains(name))return;

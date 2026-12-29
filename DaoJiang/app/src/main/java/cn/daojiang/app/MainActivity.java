@@ -88,7 +88,14 @@ public final class MainActivity extends Activity {
         int edge=dp(config.screenWidthDp<360||wide&&config.screenWidthDp<840?10:18);
         page.setPadding(edge,dp(10),edge,dp(12));scroll.addView(page);
         LinearLayout top=box(page,false);
-        expand(text(top,Edition.NAME,Edition.INTERNATIONAL?24:29,INK,true));
+        TextView title=text(top,Edition.NAME,Edition.INTERNATIONAL?24:29,INK,true);
+        title.setMaxLines(1);
+        title.setAutoSizeTextTypeUniformWithConfiguration(15,Edition.INTERNATIONAL?24:29,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        title.setMinHeight(dp(48));expand(title);
+        TextView overlay=button(top,"悬浮窗",this::barSettings);
+        overlay.setTextSize(14);
+        overlay.setContentDescription("悬浮窗透明度");
+        overlay.setBackground(shape(Edition.INTERNATIONAL?0xffdceaf7:0xffdfe9e6,12));
         cn.androidapps.update.Updates.add(this,top,TEAL);
         gap(page,12);
         LinearLayout card=box(page,true);card.setBackground(shape(Edition.INTERNATIONAL?0xff103f71:0xff064e47,19));
@@ -315,6 +322,63 @@ public final class MainActivity extends Activity {
     private void launch(int mode){
         IslandService s=IslandService.instance;
         if(s!=null&&!s.running){s.start(mode);if(s.running)moveTaskToBack(true);}
+    }
+    private void barSettings(){
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout body=new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(16),dp(20),dp(16),0);
+        scroll.addView(body);
+        LinearLayout header=box(body,false);
+        expand(text(header,"悬浮窗透明度",19,INK,true));
+        TextView value=text(header,"",20,TEAL,true);
+        gap(body,16);
+        FrameLayout stage=new FrameLayout(this);
+        GradientDrawable backdrop=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xffd6efe4,0xff81bed6,0xff316383});
+        backdrop.setCornerRadius(dp(16));stage.setBackground(backdrop);
+        stage.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        TaskBar sample=new TaskBar(this,null,null,null);
+        sample.render("12分30秒",false,false,true);
+        stage.addView(sample,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
+        body.addView(stage,new LinearLayout.LayoutParams(-1,dp(86)));
+        gap(body,12);
+        SeekBar slider=new SeekBar(this);
+        slider.setMax(Rules.MAX_TRANSPARENCY);
+        slider.setKeyProgressIncrement(5);
+        slider.setContentDescription("悬浮窗透明度");
+        slider.setProgressTintList(android.content.res.ColorStateList.valueOf(TEAL));
+        slider.setThumbTintList(android.content.res.ColorStateList.valueOf(TEAL));
+        body.addView(slider,new LinearLayout.LayoutParams(-1,dp(44)));
+        LinearLayout ends=box(body,false);
+        expand(text(ends,"不透明",13,MUTED,false));
+        text(ends,"更透明",13,MUTED,false);
+        gap(body,12);
+        text(body,"向右拖动让顶部操作条更透明。最多可调至 90%，保留按钮轮廓。调整后自动保存。",14,MUTED,false);
+        slider.setProgress(plan.transparency());
+        Runnable render=()->{
+            int percent=slider.getProgress();
+            String label=percent+"%";
+            value.setText(label);slider.setStateDescription(label);
+            sample.setAlpha(Rules.barAlpha(percent));
+            IslandService service=IslandService.instance;
+            if(service!=null)service.updateTransparency(percent);
+        };
+        render.run();
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            private boolean dragging;
+            public void onProgressChanged(SeekBar bar,int progress,boolean fromUser){
+                render.run();
+                if(!dragging)plan.setTransparency(progress);
+            }
+            public void onStartTrackingTouch(SeekBar bar){dragging=true;}
+            public void onStopTrackingTouch(SeekBar bar){dragging=false;plan.setTransparency(bar.getProgress());}
+        });
+        AlertDialog dialog=new AlertDialog.Builder(this).setView(scroll)
+                .setNeutralButton("恢复默认",null).setPositiveButton("完成",null).create();
+        dialog.setOnDismissListener(d->plan.setTransparency(slider.getProgress()));
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->slider.setProgress(Rules.DEFAULT_TRANSPARENCY));
     }
     private void alarms(){
         if(Bell.precise(this)){Toast.makeText(this,"已开启精确计时",Toast.LENGTH_SHORT).show();return;}

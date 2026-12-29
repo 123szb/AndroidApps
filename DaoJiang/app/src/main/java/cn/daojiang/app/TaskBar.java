@@ -56,7 +56,8 @@ final class TaskBar extends LinearLayout {
         button.setPadding(0,0,0,0);
         button.setAutoSizeTextTypeUniformWithConfiguration(11,15,1,TypedValue.COMPLEX_UNIT_DIP);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x35000000),round(fill,12),null));
-        button.setOnClickListener(v->click.run());
+        if(click!=null)button.setOnClickListener(v->click.run());
+        else{button.setClickable(false);button.setFocusable(false);}
         LayoutParams params=new LayoutParams(dp(width),dp(36));
         params.setMarginStart(dp(4));
         addView(button,params);
