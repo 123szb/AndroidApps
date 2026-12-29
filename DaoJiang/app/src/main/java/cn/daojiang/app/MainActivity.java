@@ -98,13 +98,13 @@ public final class MainActivity extends Activity {
         state=text(card,"",21,Color.WHITE,true);gap(card,5);
         LinearLayout actions=box(card,false);
         run=button(actions,"开始运行",()->begin(false));expand(run);run.setBackground(shape(Edition.INTERNATIONAL?0xffbfe6ff:0xffc3f39d,12));
-        preview=button(actions,"预演一次",()->begin(true));expand(preview);preview.setTextColor(Color.WHITE);
+        preview=button(actions,"预演",()->begin(true));expand(preview);preview.setTextColor(Color.WHITE);
         gap(card,8);info=text(card,"",14,0xffe5f6ef,false);
         LinearLayout perms=box(page,false);
         access=button(perms,"无障碍",this::permission);expand(access);
         timer=button(perms,"计时",this::alarms);expand(timer);
         expand(button(perms,"黑屏待机",this::standby));
-        text(page,"只收陆地产出。跳过资源船、立刻完成和钻石。",13,MUTED,false);
+        text(page,"启动后持续建造、升级和研究，消耗普通资源或零件。只收陆地产出，不用钻石、不点立刻完成。",13,MUTED,false);
         LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);
         list.setPadding(wide?dp(6):edge,dp(6),edge,0);
         content.addView(list,wide?new LinearLayout.LayoutParams(0,-1,57):new LinearLayout.LayoutParams(-1,0,1));
@@ -226,7 +226,7 @@ public final class MainActivity extends Activity {
             explain("单独预演"+display,"只检查这一项，不改勾选和排序。若能新建，会查看游戏推荐的空地并取消摆放，不消耗资源。",()->{
                 IslandService s=IslandService.instance;
                 if(s==null)permission();
-                else if(!s.running){moveTaskToBack(true);s.previewBuilding(name);}
+                else if(!s.running){s.previewBuilding(name);if(s.running)moveTaskToBack(true);}
             });
             return true;
         });
@@ -300,15 +300,21 @@ public final class MainActivity extends Activity {
         if(s==null){permission();return;}
         if(s.running){s.stop("已手动停止");refresh();return;}
         if(plan.selected()==0){Toast.makeText(this,"请先勾选升级或研究项目",Toast.LENGTH_SHORT).show();return;}
-        if(dry){launch(Rules.PREVIEW);return;}
-        new AlertDialog.Builder(this).setTitle("确认自动操作").setMessage(orderSummary()+
-                "\n\n勾选的建筑若为零座且已解锁，将在游戏推荐的绿色空地建第一座。建造、升级和研究会使用普通资源或零件。到点会切换应用，安全锁需手动解锁。点顶部悬浮条可停止。\n\n自动操作可能封号。")
-                .setNegativeButton("取消",null).setNeutralButton("只运行一轮",(d,w)->launch(Rules.ONCE))
-                .setPositiveButton("连续运行",(d,w)->launch(Rules.LOOP)).show();
+        if(!dry){launch(Rules.LOOP);return;}
+        new AlertDialog.Builder(this).setTitle("预演勾选的计划")
+                .setMessage("预演不收资源、不提交建造或升级。选择灭屏预演后，请在 12 秒内按电源键灭屏。到点会尝试唤醒，检查结束后恢复灭屏。")
+                .setNegativeButton("取消",null)
+                .setNeutralButton("灭屏预演",(d,w)->{
+                    // Android may have rebound the accessibility service while the dialog was open.
+                    IslandService live=IslandService.instance;
+                    if(live==null){permission();return;}
+                    if(!live.running){live.previewAfterDelay();if(live.running)moveTaskToBack(true);}
+                })
+                .setPositiveButton("立即预演",(d,w)->launch(Rules.PREVIEW)).show();
     }
     private void launch(int mode){
         IslandService s=IslandService.instance;
-        if(s!=null&&!s.running){moveTaskToBack(true);s.start(mode);}
+        if(s!=null&&!s.running){s.start(mode);if(s.running)moveTaskToBack(true);}
     }
     private void alarms(){
         if(Bell.precise(this)){Toast.makeText(this,"已开启精确计时",Toast.LENGTH_SHORT).show();return;}
@@ -318,7 +324,7 @@ public final class MainActivity extends Activity {
         }else Toast.makeText(this,"计时已开启，系统休眠可能延迟唤醒",Toast.LENGTH_LONG).show();
     }
     private void standby(){
-        explain("黑屏待机不会锁屏","屏幕保持开启并显示黑色，亮度降至最低。任何人均可操作手机。双击屏幕退出，按电源键正常锁屏。请先启动连续运行。",()->startActivity(new Intent(this,Standby.class)));
+        explain("黑屏待机不会锁屏","屏幕保持开启并显示黑色，亮度降至最低。任何人均可操作手机。双击屏幕退出待机。无密码锁时可直接按电源键灭屏，到点尝试唤醒。",()->startActivity(new Intent(this,Standby.class)));
     }
     private void permission(){
         explain("允许"+Edition.NAME+"识别和点击","在已下载的应用中选择「"+Edition.NAME+" · 建筑升级」，打开主开关。运行时读取游戏画面，识别前台应用以便返回。截屏只在内存中处理。",()->{

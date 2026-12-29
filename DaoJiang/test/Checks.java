@@ -19,6 +19,10 @@ public final class Checks {
         require(Rules.seconds("钻石 22")==0);
         require(Rules.seconds("未知")==0);
         require(Rules.seconds("12")==0);
+        require(Rules.clockReading(967,367,967)==967);
+        require(Rules.clockReading(0,967,967)==967);
+        require(Rules.clockReading(0,367,967)==0);
+        require(Rules.clockReading(0,0,0)==0);
         require(Rules.permitted(1,900,"升级"));
         require(!Rules.permitted(1,900,"立刻完成"));
         require(!Rules.permitted(1,900,"立即完成"));
@@ -161,6 +165,36 @@ public final class Checks {
         require(!site.matches(new Placement(new Scene.Point(604,200),new Scene.Point(655,200))));
         require(Placement.find(s)==null);
         require(!Placement.ordinaryCard(s,660));
+        java.util.List<String> tasks=Arrays.asList("登陆艇","研究所","加农炮");
+        java.util.Map<String,Priority.History> cache=new java.util.HashMap<>();
+        java.util.Map<String,Integer> found=new java.util.HashMap<>();
+        java.util.Set<String> skip=new java.util.HashSet<>();
+        for(String key:tasks)cache.put(key,new Priority.History(0,"",Long.MAX_VALUE,Long.MAX_VALUE,2));
+        java.util.List<Scene.Row> firstPage=Arrays.asList(new Scene.Row(189,2,false,"登陆艇"),new Scene.Row(224,1,false,"加农炮"));
+        Priority.Route fast=Priority.route(tasks,firstPage,found,cache,skip,k->10,false,false);
+        require(fast.action()==Priority.Action.SELECT&&fast.row().y()==189);
+        require(Priority.route(tasks,rows,found,cache,skip,k->10,false,false).action()==Priority.Action.MORE);
+        require(Priority.route(tasks,rows,found,cache,skip,k->10,true,false).action()==Priority.Action.CARD);
+        cache.put("登陆艇",new Priority.History(2,"",2000,Long.MAX_VALUE,2));
+        require(Priority.route(tasks,rows,found,cache,skip,k->10,true,false).key().equals("研究所"));
+        found.put("登陆艇",2);
+        Priority.Route back=Priority.route(tasks,rows,found,cache,skip,k->10,true,false);
+        require(back.action()==Priority.Action.BACK&&back.row()==null);
+        found.clear();
+        cache.put("研究所",new Priority.History(0,"未建造",1000,Long.MAX_VALUE,2));
+        cache.put("登陆艇",new Priority.History(10,"",1000,Long.MAX_VALUE,2));
+        require(Priority.route(tasks,rows,found,cache,skip,k->10,false,false).action()==Priority.Action.CARD);
+        require(Priority.route(tasks,firstPage,found,cache,skip,k->10,false,false).key().equals("登陆艇"));
+        cache.put("研究所",new Priority.History(0,"未解锁 · 司令部6级",1000,Long.MAX_VALUE,2));
+        require(Priority.route(tasks,rows,found,cache,skip,k->10,false,false).key().equals("加农炮"));
+        require(Priority.route(tasks,rows,found,cache,skip,k->10,false,true).action()==Priority.Action.MORE);
+        cache.put("登陆艇",new Priority.History(3,"",2000,3000,2));
+        require(Priority.route(tasks,rows,found,cache,skip,k->10,false,false).key().equals("加农炮"));
+        cache.put("登陆艇",new Priority.History(3,"",2000,900001,2));
+        require(Priority.route(tasks,rows,found,cache,skip,k->10,false,false).key().equals("登陆艇"));
+        require(!new Priority.History(0,"未解锁",21600001,0,1).locked());
+        require(!new Priority.History(0,"未建造",-100,0,1).unavailable());
+        require(Priority.route(tasks,java.util.Collections.emptyList(),found,cache,new java.util.HashSet<>(tasks),k->10,false,false).action()==Priority.Action.WAIT);
         System.out.println(checks+" checks passed");
     }
 }

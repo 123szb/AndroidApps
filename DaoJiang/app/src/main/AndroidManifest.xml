@@ -3,11 +3,15 @@
         <package android:name="${gamePackage}"/>
         <intent><action android:name="android.settings.ACCESSIBILITY_DETAILS_SETTINGS"/></intent>
         <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
+        <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/></intent>
     </queries>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application android:label="@string/app_name" android:theme="@style/App" android:allowBackup="false" android:icon="@drawable/icon">
         <activity android:name="cn.daojiang.app.MainActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter>
@@ -19,6 +23,11 @@
             android:exported="false" android:showWhenLocked="true" android:turnScreenOn="true"/>
         <activity android:name="cn.daojiang.app.Standby" android:exported="false"/>
         <receiver android:name="cn.daojiang.app.Bell" android:exported="false"/>
+        <service android:name="cn.daojiang.app.VisitTimer" android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started construction and research timers with screen-off revisits and a persistent stop action"/>
+        </service>
         <service android:name="cn.daojiang.app.IslandService" android:exported="true" android:label="@string/service_name"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>

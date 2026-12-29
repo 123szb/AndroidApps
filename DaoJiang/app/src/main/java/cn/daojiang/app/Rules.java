@@ -4,7 +4,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class Rules {
-    static final int PREVIEW=0, ONCE=1, LOOP=2;
+    static final int PREVIEW=0, LOOP=2;
     private static final Pattern TIME=Pattern.compile("(?:(\\d+)天)?(?:(\\d+)(?:小时|时))?(?:(\\d+)分(?:钟)?)?(?:(\\d+)秒)?");
     static long seconds(String word){
         Matcher m=TIME.matcher(word.replaceAll("\\s","").replace('O','0').replace('o','0'));
@@ -18,6 +18,12 @@ final class Rules {
             total+=n*new int[]{0,86400,3600,60,1}[i];
         }
         return total;
+    }
+    static long clockReading(long plain,long inverse,long masked){
+        if(plain>0&&(plain==inverse||plain==masked))return plain;
+        if(inverse>0&&inverse==masked)return inverse;
+        // Uncertain readings get a short worker recheck, never a guessed duration.
+        return 0;
     }
     static String duration(long seconds){
         long h=seconds/3600,m=seconds/60%60,s=seconds%60;

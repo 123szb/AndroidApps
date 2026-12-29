@@ -28,6 +28,36 @@ final class Priority {
     static boolean missing(String state,boolean knownLevel,boolean busy){
         return "未建造".equals(state)&&!knownLevel&&!busy;
     }
+    enum Action { SELECT, MORE, BACK, CARD, WAIT }
+    record Route(Action action,String key,Scene.Row row){}
+    record History(int level,String state,long age,long omittedAge,int tab){
+        boolean fresh(long duration){return age>=0&&age<duration;}
+        boolean locked(){return state.startsWith("未解锁")&&fresh(6*3600000L);}
+        boolean unavailable(){return locked()||state.equals("未建造")&&fresh(1800000);}
+        boolean knownBuilt(){return level>0||state.startsWith("已建造")||state.equals("新建中");}
+    }
+    /** Cached observations only decide where to look. SELECT always carries a
+     * live row. BACK has no stored coordinates and CARD requires a fresh 0/N. */
+    static Route route(List<String> keys,List<Scene.Row> visible,Map<String,Integer> levels,
+                       Map<String,History> history,Set<String> skipped,ToIntFunction<String> limit,
+                       boolean complete,boolean force){
+        for(String key:keys){
+            if(skipped.contains(key))continue;
+            History h=history.get(key);
+            Scene.Row row=first(Collections.singletonList(key),visible,skipped,limit);
+            int cap=limit.applyAsInt(key);
+            int seen=levels.getOrDefault(key,0);
+            if(row!=null&&(seen==0||row.level()<=seen))return new Route(Action.SELECT,key,row);
+            if(seen>0&&seen<cap)return new Route(Action.BACK,key,null);
+            if(seen>0&&seen>=cap)continue;
+            if(!force&&(h.locked()||h.fresh(1800000)&&h.level()>=cap
+                    ||h.omittedAge()>=0&&h.omittedAge()<900000))continue;
+            if(h.tab()>=0&&!h.knownBuilt()&&(complete||h.state().equals("未建造")))
+                return new Route(Action.CARD,key,null);
+            if(!complete)return new Route(Action.MORE,key,null);
+        }
+        return new Route(Action.WAIT,"",null);
+    }
     // Level zero is not accepted from a row. Only a live, unlocked 0/N card
     // may supply a construction candidate, and it shares the worker slot.
     static Scene.Row job(List<String> order,List<Scene.Row> rows,Set<String> missing,Set<String> skipped,ToIntFunction<String> limit){

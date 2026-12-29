@@ -45,6 +45,30 @@ final class Reader {
         }
         return 0;
     }
+    private long constructionTime(Bitmap raw,int y)throws Exception{
+        // Reading a wide empty area after the small clock can drop the leading
+        // 1. Cross-check the same glyphs with a tight crop and a white-ink mask.
+        float scale=raw.getHeight()/(float)Scene.H;
+        int w=Math.round(148*scale),h=Math.round(29*scale);
+        int left=Math.round((729-Scene.inset(raw.getWidth(),raw.getHeight()))*scale);
+        int[] data=new int[w*h];
+        raw.getPixels(data,0,w,left,Math.round((y-13)*scale),w,h);
+        long digits=MinuteClock.read(data,w,h,208);
+        if(digits>0&&digits==MinuteClock.read(data,w,h,211))return digits;
+        long plain=Rules.seconds(read(raw,729,y-13,135,28,false));
+        long inverse=Rules.seconds(read(raw,730,y-15,233,31,true));
+        if(plain>0&&plain==inverse)return plain;
+        if(digits>0&&(plain==digits||inverse==digits))return digits;
+        for(int i=0;i<data.length;i++)data[i]=Scene.b(data[i])>201&&Scene.g(data[i])>205
+                &&Scene.r(data[i])>205?0xff000000:0xffffffff;
+        Bitmap mask=Bitmap.createBitmap(data,w,h,Bitmap.Config.ARGB_8888);
+        Bitmap large=Bitmap.createScaledBitmap(mask,w*2,h*2,true);
+        try{
+            int width=Scene.contentWidth(w,h);
+            long masked=Rules.seconds(read(large,Scene.inset(w,h),0,width-1,Scene.H,false));
+            return Rules.clockReading(plain,inverse,masked);
+        }finally{large.recycle();mask.recycle();}
+    }
     record Result(Scene scene,boolean free,String name,String action,long seconds,java.util.List<Scene.Row> rows,java.util.Map<String,String> catalog,Scene.Point armoryLink,Catalog.Offer offer){}
     Result analyze(Bitmap raw,boolean checkIdle,String buildTarget)throws Exception{
         int width=Scene.contentWidth(raw.getWidth(),raw.getHeight());
@@ -62,8 +86,8 @@ final class Reader {
         Scene.Point armoryLink=null;
         Catalog.Offer offer=null;
         if(Catalog.menu(s)){
-            if(buildTarget.isEmpty())catalog=Catalog.read(s,this,raw);
-            else offer=Catalog.offer(s,this,raw,buildTarget);
+            catalog=Catalog.read(s,this,raw);
+            if("未建造".equals(catalog.get(buildTarget)))offer=Catalog.offer(s,this,raw,buildTarget);
         }else if(s.advisor()&&checkIdle){
             String words=s.inset>100?read(raw,s.inset+136,137,176,69,false):read(raw,140,98,208,72,false);
             free=Rules.freeWorker(words);
@@ -71,7 +95,8 @@ final class Reader {
                 words=read(raw,409,126,424,398,false);
                 free=Rules.freeWorker(words);
             }
-        }else if(s.advisor()){
+        }
+        if(s.advisor()){
             for(int y:new int[]{169,280,396,497}){
                 if(s.count(860,y-20,80,40,Scene.LIME)<1100)continue;
                 String row=read(raw,413,y-39,422,75,false);
@@ -94,7 +119,7 @@ final class Reader {
                 String label=read(raw,364,row.y()-15,180,35,false).replaceAll("[^一-龥]","");
                 rows.add(new Scene.Row(row.y(),row.level(),row.busy(),s.rowLabel(row.y(),label)));
                 if(!row.busy())continue;
-                long remaining=time(raw,730,row.y()-15,233,31);
+                long remaining=constructionTime(raw,row.y());
                 if(remaining>0&&(seconds==0||remaining<seconds))seconds=remaining;
             }
         }else if(s.rewardOffer()){
@@ -103,7 +128,11 @@ final class Reader {
         }else if(Armory.magnifier(s)!=null){
             Scene.Point lens=Armory.magnifier(s);
             int y=lens.y()-53;
-            if(y>0)seconds=time(raw,lens.x()-33,y-12,95,27);
+            if(y>0){
+                seconds=time(raw,lens.x()-33,y-12,95,27);
+                if(seconds==0)seconds=time(raw,lens.x()-24,y-10,82,22);
+                if(seconds==0)seconds=time(raw,lens.x()-26,y-9,83,21);
+            }
         }else if(s.busyFactory()){
             seconds=time(raw,636,284,94,31);
         }else if(s.enterGame()!=null){

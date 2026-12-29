@@ -57,7 +57,8 @@ final class Plan {
     void setEnabled(String name,boolean on){
         if(!KNOWN.contains(name))return;
         List<String> order=Priority.change(ordered(),name,on);
-        p.edit().putBoolean("on."+name,on).putString(ORDER,String.join("\n",order)).apply();
+        p.edit().putBoolean("on."+name,on).putString(ORDER,String.join("\n",order))
+                .remove("omitted."+name).remove("entry."+name).apply();
     }
     int limit(String name){return p.getInt("to."+name,10);}
     boolean allowed(String name,int level){return enabled(name)&&level>0&&level<limit(name);}
@@ -81,18 +82,49 @@ final class Plan {
     static boolean unavailable(String state){
         return state.startsWith("未建造")||state.startsWith("未解锁");
     }
-    void save(Map<String,Integer> levels,Map<String,String> catalog){
+    private static int catalogTab(String name){
+        if("司令部".equals(name)||"战舰".equals(name)||"雷达".equals(name)||"锯木厂".equals(name))return -1;
+        for(int i=0;i<GROUPS.length;i++)if(Arrays.asList(GROUPS[i]).contains(name))
+            return i==0?1:i<=2?0:2;
+        return -1;
+    }
+    Priority.History history(String key){
+        long time=System.currentTimeMillis();
+        long seen=p.getLong("read."+key,0);
+        long changed=p.getLong("hq.changed",0);
+        if(time>=changed&&seen<changed)seen=0;
+        return new Priority.History(p.getInt("at."+key,0),p.getString("state."+key,""),
+                time-seen,time-p.getLong("omitted."+key,0),p.getInt("tab."+key,catalogTab(key)));
+    }
+    void omitted(String key){
+        p.edit().putLong("omitted."+key,System.currentTimeMillis()).apply();
+    }
+    // When the advisor has no idle-research link and we last saw zero
+    // buildings, allow periodic rediscovery after a manual construction.
+    boolean deferEntryScan(String key){
+        long now=System.currentTimeMillis(),last=p.getLong("probe."+key,0);
+        if(last==0||last>now){p.edit().putLong("probe."+key,now).apply();return true;}
+        if(now-last<3600000L)return true;
+        p.edit().putLong("probe."+key,now).apply();return false;
+    }
+    void save(Map<String,Integer> levels,Map<String,String> catalog,int tab){
         if(levels.isEmpty()&&catalog.isEmpty())return;
+        long time=System.currentTimeMillis();
         SharedPreferences.Editor e=p.edit();
         for(String name:BUILDINGS){
+            if(!levels.containsKey(name)&&!catalog.containsKey(name))continue;
+            e.putLong("read."+name,time).remove("omitted."+name);
             if(levels.containsKey(name)){
+                if("司令部".equals(name)&&p.getInt("at."+name,0)!=levels.get(name))
+                    e.putLong("hq.changed",time);
                 e.putInt("at."+name,levels.get(name)).remove("state."+name);
             }else{
-                String state=catalog.getOrDefault(name,"未列出可升级项");
+                String state=catalog.get(name);
+                if(tab>=0)e.putInt("tab."+name,tab);
                 if(unavailable(state))e.remove("at."+name);
                 e.putString("state."+name,state.equals("已建造")?"已建造 · 暂无可升级项":state);
             }
         }
-        e.putLong("seen",System.currentTimeMillis()).apply();
+        e.putLong("seen",time).apply();
     }
 }

@@ -31,7 +31,7 @@ public final class IslandService extends AccessibilityService {
     private long wakeAt,started;
     private String previous="",message="";
     private String previewKey="";
-    private boolean wasOff,awaitUnlock,inGame,standby;
+    private boolean wasOff,awaitUnlock,inGame,standby,delayedPreview;
     boolean running,waking;
     private PowerManager.WakeLock cpu;
 
@@ -44,7 +44,8 @@ public final class IslandService extends AccessibilityService {
         long due=plan.p.getLong("next",0);
         if(due>0&&plan.p.getBoolean("active",false)&&plan.p.getInt("mode",-1)==Rules.LOOP
                 &&plan.p.getInt("boot",-1)==boot()){
-            mode=Rules.LOOP;running=true;showBar();waitUntil(due,"恢复计时");
+            mode=Rules.LOOP;
+            if(showBar()){running=true;VisitTimer.start(this);waitUntil(due,"恢复计时");}
         }else if(plan.p.getBoolean("active",false))stop("服务重新连接，请手动开始");
     }
     private int boot(){return android.provider.Settings.Global.getInt(getContentResolver(),"boot_count",-2);}
@@ -56,7 +57,7 @@ public final class IslandService extends AccessibilityService {
     static long now(){return SystemClock.elapsedRealtime();}
     private String current(){
         AccessibilityNodeInfo node=getRootInActiveWindow();
-        return node==null?"":String.valueOf(node.getPackageName());
+        return node==null||node.getPackageName()==null?"":node.getPackageName().toString();
     }
     private void later(long delay,Runnable r){
         int token=epoch;
@@ -71,9 +72,10 @@ public final class IslandService extends AccessibilityService {
         Log.i("DaoJiang",s);
         if(badge!=null)badge.setText(status()+"  |  停止");
     }
-    private void showBar(){
-        if(badge!=null)return;
-        TextView t=badge=new TextView(this);
+    private boolean showBar(){
+        if(this!=instance)return false;
+        if(badge!=null&&badge.isAttachedToWindow())return true;
+        TextView t=new TextView(this);
         float density=getResources().getDisplayMetrics().density;
         int u=(int)(8*density);
         t.setPadding(u*2,u,u*2,u);
@@ -89,15 +91,30 @@ public final class IslandService extends AccessibilityService {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT);
         p.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
-        getSystemService(WindowManager.class).addView(t,p);
+        try{
+            getSystemService(WindowManager.class).addView(t,p);
+            badge=t;return true;
+        }catch(WindowManager.BadTokenException|WindowManager.InvalidDisplayException|SecurityException e){
+            // A detached accessibility window must never start an unattended task.
+            badge=null;stop("顶部停止条暂不可用，请等待无障碍重新连接后再启动");
+            return false;
+        }
     }
     void start(int runMode){
-        if(running)return;
-        previewKey="";
+        if(running||!prepare(runMode,false))return;
+        say("准备检查主岛");later(1250,this::enter);
+    }
+    private boolean prepare(int runMode,boolean delayed){
+        if(!showBar())return false;
+        previewKey="";delayedPreview=delayed;
         mode=runMode;running=true;epoch++;
         plan.p.edit().putBoolean("active",true).putInt("mode",mode).remove("next").apply();
-        showBar();say("准备检查主岛");
-        later(1250,this::enter);
+        VisitTimer.start(this);
+        return true;
+    }
+    void previewAfterDelay(){
+        if(running||!prepare(Rules.PREVIEW,true))return;
+        waitUntil(now()+12000,"灭屏预演");
     }
     void previewBuilding(String key){
         if(running||!Plan.BUILDINGS.contains(key))return;
@@ -107,8 +124,13 @@ public final class IslandService extends AccessibilityService {
         epoch++;running=false;awaitUnlock=false;waking=false;wakeAt=0;visit=null;
         main.removeCallbacksAndMessages(null);
         Bell.cancel(this);
+        VisitTimer.stop(this);
         if(cpu!=null&&cpu.isHeld())cpu.release();
-        if(badge!=null){getSystemService(WindowManager.class).removeView(badge);badge=null;}
+        if(badge!=null){
+            try{getSystemService(WindowManager.class).removeView(badge);}
+            catch(IllegalArgumentException ignored){ /* Android already removed the overlay. */ }
+            badge=null;
+        }
         if(plan!=null)plan.p.edit().remove("next").putBoolean("active",false).putString("last",reason).apply();
         Log.i("DaoJiang",reason);
     }
@@ -135,20 +157,45 @@ public final class IslandService extends AccessibilityService {
         previous=current();
         standby=Standby.visible;
         if(wasOff){
+            // Keep the CPU awake between the wakeup alarm and the game launch.
+            // The separate Wake activity requests display power from Android.
+            cpu.acquire(12000L);
+            say("正在唤醒屏幕");
             waking=true;
             try{startActivity(new Intent(this,Wake.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
-            catch(RuntimeException ignored){waking=false;}
-            later(2100,()->{waking=false;open();});
+            catch(RuntimeException ignored){waking=false;wakeFailed();return;}
+            later(2050,()->afterWake(10));
         }else open();
+    }
+    private void afterWake(int remaining){
+        String front=current();
+        if(remaining>0&&(!awake()||locked()||front.isBlank()||front.equals("com.android.systemui"))){
+            later(300,()->afterWake(remaining-1));return;
+        }
+        waking=false;
+        if(!awake()){wakeFailed();return;}
+        // An off display may have no accessibility root. After Wake closes,
+        // use the actual foreground task instead of guessing a package.
+        if(!locked()&&!front.isBlank()&&!front.equals("com.android.systemui")){
+            previous=front;standby=Standby.visible;
+        }
+        open();
+    }
+    private void wakeFailed(){
+        if(cpu.isHeld())cpu.release();
+        if(mode==Rules.LOOP)waitUntil(now()+300000,"未能亮屏，稍后再试");
+        else stop("未能自动亮屏，请检查后台启动权限");
     }
     private void open(){
         if(!awake()||locked()){
+            if(cpu.isHeld())cpu.release();
             awaitUnlock=true;
             say("等待解锁");return;
         }
         String foreground=current();
         if(foreground.equals("com.android.systemui")||
                 foreground.equals(Edition.INTERNATIONAL?"com.tencent.tmgp.supercell.boombeach":"com.supercell.boombeach")){
+            if(cpu.isHeld())cpu.release();
             if(mode==Rules.LOOP)waitUntil(now()+60000,"等待设备空闲");else stop("请先返回桌面后重试");
             return;
         }
@@ -167,7 +214,6 @@ public final class IslandService extends AccessibilityService {
     }
     void finishVisit(String note,long due){
         epoch++;visit=null;
-        if(cpu.isHeld())cpu.release();
         plan.p.edit().putString("last",note).apply();
         if(mode==Rules.LOOP)Log.i("DaoJiang",note);
         if(Edition.GAME.equals(current())&&!locked()){
@@ -181,16 +227,34 @@ public final class IslandService extends AccessibilityService {
                             |Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));goHome=false;}
                 }catch(RuntimeException ignored){}
             }
-            if(goHome)performGlobalAction(GLOBAL_ACTION_HOME);
+            if(goHome){
+                ComponentName home=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                        .resolveActivity(getPackageManager());
+                previous=home==null?"":home.getPackageName();
+                performGlobalAction(GLOBAL_ACTION_HOME);
+            }
         }
-        boolean sleep=wasOff;
         say("本轮结束");
-        later(850,()->{
-            if(sleep&&awake()&&(previous.equals(current())||current().equals("com.android.systemui")))
-                performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
-            if(mode==Rules.LOOP)waitUntil(Math.max(now()+12000,due),"下次检查");
-            else stop(note);
-        });
+        later(850,()->restoreScreen(note,due,6));
+    }
+    private void restoreScreen(String note,long due,int remaining){
+        if(wasOff&&awake()){
+            // The user may have switched tasks. Never lock an unrelated app.
+            if(!previous.isBlank()&&previous.equals(current())&&!locked()){
+                if(performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)){
+                    later(600,()->completeVisit(note,due));return;
+                }
+            }else if(remaining>0){
+                later(300,()->restoreScreen(note,due,remaining-1));return;
+            }
+        }
+        completeVisit(note,due);
+    }
+    private void completeVisit(String note,long due){
+        if(cpu.isHeld())cpu.release();
+        if(mode==Rules.LOOP)waitUntil(Math.max(now()+12000,due),"下次检查");
+        else if(delayedPreview)stop(note+(wasOff?(awake()?" · 已唤醒，未恢复灭屏":" · 已唤醒并恢复灭屏"):" · 到点时屏幕已亮"));
+        else stop(note);
     }
     private Rect window(int id){
         AccessibilityNodeInfo n=getRootInActiveWindow();
