@@ -45,6 +45,12 @@ final class Rules {
     static long nextCheck(long now,long build,long lab,long fallback){
         return nextVisit(now,fallback,build,lab);
     }
+    // A manual refresh may see a busy queue before the timer text has settled.
+    // Keep its previous deadline. Use a short retry only without a valid reading.
+    static long busyUntil(long now,long saved,long seconds,int buffer,int retry){
+        if(seconds>0)return now+(seconds+buffer)*1000;
+        return saved>now?saved:now+retry*1000L;
+    }
     // Every selected queue has its own deadline, even if it has no job yet.
     static long nextVisit(long now,long fallback,long... deadlines){
         long due=Long.MAX_VALUE;

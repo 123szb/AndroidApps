@@ -4,13 +4,11 @@ import android.accessibilityservice.*;
 import android.app.KeyguardManager;
 import android.content.*;
 import android.graphics.*;
-import android.graphics.drawable.GradientDrawable;
 import android.hardware.HardwareBuffer;
 import android.os.*;
 import android.util.Log;
 import android.view.*;
 import android.view.accessibility.*;
-import android.widget.*;
 import java.util.concurrent.*;
 
 
@@ -25,10 +23,12 @@ public final class IslandService extends AccessibilityService {
         }
     };
     Plan plan;
-    private TextView badge;
+    private TaskBar badge;
+    private VisitSchedule schedule=new VisitSchedule();
+    private boolean pausePending;
     private Visit visit;
     private int mode,epoch;
-    private long wakeAt,started;
+    private long started;
     private String previous="",message="";
     private String previewKey="";
     private boolean wasOff,awaitUnlock,inGame,standby,delayedPreview;
@@ -61,31 +61,29 @@ public final class IslandService extends AccessibilityService {
     }
     private void later(long delay,Runnable r){
         int token=epoch;
-        main.postDelayed(()->{if(token==epoch&&running)r.run();},delay);
+        main.postDelayed(()->{if(token==epoch&&running&&!schedule.paused())r.run();},delay);
     }
     String status(){
-        if(wakeAt>0)return message+" · "+Rules.duration(Math.max(0,(wakeAt-now()+999)/1000));
+        if(schedule.paused())return "已暂停";
+        if(pausePending)return "核对后暂停";
+        if(schedule.alarm()>0)return message+" · "+remaining();
         return message;
+    }
+    private String remaining(){return Rules.duration(Math.max(0,(schedule.alarm()-now()+999)/1000));}
+    private void render(){
+        if(badge==null)return;
+        String label=schedule.alarm()>0&&mode==Rules.LOOP?remaining():status();
+        badge.render(label,schedule.paused(),pausePending,schedule.canCheck());
     }
     void say(String s){
         message=s;
         Log.i("DaoJiang",s);
-        if(badge!=null)badge.setText(status()+"  |  停止");
+        render();
     }
     private boolean showBar(){
         if(this!=instance)return false;
         if(badge!=null&&badge.isAttachedToWindow())return true;
-        TextView t=new TextView(this);
-        float density=getResources().getDisplayMetrics().density;
-        int u=(int)(8*density);
-        t.setPadding(u*2,u,u*2,u);
-        t.setTextColor(Color.WHITE);t.setTextSize(13);
-        t.setMaxLines(1);t.setMaxWidth((int)(330*density));
-        t.setGravity(Gravity.CENTER);
-        GradientDrawable shape=new GradientDrawable();
-        shape.setCornerRadius(u*3);shape.setColor(Edition.INTERNATIONAL?0xee144a86:0xee074d45);
-        t.setBackground(shape);
-        t.setOnClickListener(v->stop("已手动停止"));
+        TaskBar t=new TaskBar(this,this::togglePause,this::checkNow,()->stop("已手动停止"));
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(-2,-2,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
@@ -96,7 +94,7 @@ public final class IslandService extends AccessibilityService {
             badge=t;return true;
         }catch(WindowManager.BadTokenException|WindowManager.InvalidDisplayException|SecurityException e){
             // A detached accessibility window must never start an unattended task.
-            badge=null;stop("顶部停止条暂不可用，请等待无障碍重新连接后再启动");
+            badge=null;stop("顶部操作条暂不可用，请等待无障碍重新连接后再启动");
             return false;
         }
     }
@@ -120,39 +118,74 @@ public final class IslandService extends AccessibilityService {
         if(running||!Plan.BUILDINGS.contains(key))return;
         start(Rules.PREVIEW);previewKey=key;
     }
-    void stop(String reason){
-        epoch++;running=false;awaitUnlock=false;waking=false;wakeAt=0;visit=null;
+    private void cancelWork(){
+        epoch++;awaitUnlock=false;waking=false;pausePending=false;visit=null;
         main.removeCallbacksAndMessages(null);
         Bell.cancel(this);
-        VisitTimer.stop(this);
         if(cpu!=null&&cpu.isHeld())cpu.release();
+        plan.p.edit().remove("next").apply();
+    }
+    private void togglePause(){
+        if(!running||pausePending)return;
+        if(schedule.paused()){
+            long due=schedule.resume(now());
+            if(due>0)waitUntil(due,delayedPreview?"灭屏预演":"计时中");
+            else enter();
+        }else if(visit!=null&&visit.needsResolution()){
+            // Finish checking a submitted action, or cancel a pending placement.
+            // Do not discard the receipt and start a second upgrade on resume.
+            pausePending=true;
+            render();
+        }else pauseNow();
+    }
+    boolean pausing(){return pausePending;}
+    private void pauseNow(){
+        cancelWork();
+        schedule.pause();
+        say("已暂停");
+    }
+    private void checkNow(){
+        if(!running||pausePending||!schedule.checkNow())return;
+        cancelWork();
+        enter();
+    }
+    void stop(String reason){
+        running=false;
+        cancelWork();
+        schedule=new VisitSchedule();
+        VisitTimer.stop(this);
         if(badge!=null){
             try{getSystemService(WindowManager.class).removeView(badge);}
             catch(IllegalArgumentException ignored){ /* Android already removed the overlay. */ }
             badge=null;
         }
-        if(plan!=null)plan.p.edit().remove("next").putBoolean("active",false).putString("last",reason).apply();
+        plan.p.edit().putBoolean("active",false).putString("last",reason).apply();
         Log.i("DaoJiang",reason);
     }
     private void tick(){
+        long wakeAt=schedule.alarm();
         if(wakeAt==0)return;
         if(now()>=wakeAt){onBell();return;}
-        if(badge!=null)badge.setText(status()+"  |  停止");
+        render();
         later(Math.min(1000,wakeAt-now()),this::tick);
     }
     private void waitUntil(long due,String note){
-        epoch++;wakeAt=Math.max(due,now()+1000);
+        epoch++;
+        long wakeAt=Math.max(due,now()+1000);
+        schedule.waitUntil(wakeAt);
+        if(schedule.paused()||pausePending){pauseNow();return;}
         plan.p.edit().putLong("next",wakeAt).putInt("boot",boot()).apply();
         say(note);
         Bell.schedule(this,wakeAt);tick();
     }
     void onBell(){
-        if(!running||wakeAt==0)return;
-        if(wakeAt>now()+250){Bell.schedule(this,wakeAt);return;}
-        wakeAt=0;epoch++;Bell.cancel(this);enter();
+        if(!running||schedule.alarm()==0)return;
+        if(!schedule.fire(now())){Bell.schedule(this,schedule.alarm());return;}
+        epoch++;Bell.cancel(this);enter();
     }
     private void enter(){
-        if(!running)return;
+        if(!running||schedule.paused())return;
+        if(previewKey.isEmpty()&&plan.selected()==0){stop("没有勾选项目");return;}
         wasOff=!awake();
         previous=current();
         standby=Standby.visible;
@@ -192,13 +225,8 @@ public final class IslandService extends AccessibilityService {
             awaitUnlock=true;
             say("等待解锁");return;
         }
-        String foreground=current();
-        if(foreground.equals("com.android.systemui")||
-                foreground.equals(Edition.INTERNATIONAL?"com.tencent.tmgp.supercell.boombeach":"com.supercell.boombeach")){
-            if(cpu.isHeld())cpu.release();
-            if(mode==Rules.LOOP)waitUntil(now()+60000,"等待设备空闲");else stop("请先返回桌面后重试");
-            return;
-        }
+        // A transient system window or a different app does not prevent launching
+        // this edition. capture() and gestureTo() independently require its game.
         try{
             String version=getPackageManager().getPackageInfo(Edition.GAME,0).versionName;
             if(!Edition.VERSION.equals(version)){stop("游戏版本变化，请重新适配");return;}
@@ -207,7 +235,7 @@ public final class IslandService extends AccessibilityService {
             inGame=false;started=now();
             cpu.acquire(195000L);
             plan.p.edit().remove("next").apply();
-            visit=new Visit(this,mode,previewKey);
+            visit=new Visit(this,mode,previewKey,schedule.manual());
             say("等待主岛");startActivity(game.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
             read(1150);
         }catch(Exception e){stop("无法打开"+Edition.SERVER);}
@@ -216,6 +244,7 @@ public final class IslandService extends AccessibilityService {
         epoch++;visit=null;
         plan.p.edit().putString("last",note).apply();
         if(mode==Rules.LOOP)Log.i("DaoJiang",note);
+        if(pausePending){pauseNow();return;}
         if(Edition.GAME.equals(current())&&!locked()){
             boolean goHome=true;
             if(Edition.GAME.equals(previous))goHome=false;
@@ -252,7 +281,7 @@ public final class IslandService extends AccessibilityService {
     }
     private void completeVisit(String note,long due){
         if(cpu.isHeld())cpu.release();
-        if(mode==Rules.LOOP)waitUntil(Math.max(now()+12000,due),"下次检查");
+        if(mode==Rules.LOOP)waitUntil(Math.max(now()+12000,due),"计时中");
         else if(delayedPreview)stop(note+(wasOff?(awake()?" · 已唤醒，未恢复灭屏":" · 已唤醒并恢复灭屏"):" · 到点时屏幕已亮"));
         else stop(note);
     }
@@ -292,11 +321,12 @@ public final class IslandService extends AccessibilityService {
         AccessibilityNodeInfo n=getRootInActiveWindow();
         if(n==null||!Edition.GAME.contentEquals(String.valueOf(n.getPackageName()))){
             if(!inGame&&now()-started<18000){read(720);return;}
+            if(visit.needsResolution()){visit.fail("核对期间离开了游戏");return;}
             if(!awake()||locked()){awaitUnlock=true;say("等待解锁");return;}
             if(inGame&&mode==Rules.LOOP){
                 long due=visit.recheckAt();
                 visit=null;if(cpu.isHeld())cpu.release();
-                waitUntil(due,"已离开游戏，下次检查");
+                waitUntil(due,"已离开游戏");
             }else if(inGame)stop("已离开游戏，操作停止");
             else visit.fail("未能回到游戏");
             return;

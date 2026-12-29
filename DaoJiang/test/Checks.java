@@ -12,6 +12,29 @@ public final class Checks {
         for(int i=0;i<height;i++)Arrays.fill(data,(y+i)*Scene.W+x,(y+i)*Scene.W+x+width,rgb);
     }
     public static void main(String[] args){
+        VisitSchedule timer=new VisitSchedule();
+        require(!timer.canCheck()&&!timer.checkNow()&&!timer.fire(100));
+        timer.waitUntil(500);
+        require(timer.canCheck()&&timer.alarm()==500);
+        timer.pause();
+        require(timer.paused()&&timer.alarm()==0&&!timer.fire(550));
+        require(timer.resume(320)==500&&!timer.fire(499));
+        require(timer.fire(500)&&!timer.fire(500)&&!timer.checkNow());
+        timer.waitUntil(800);
+        timer.pause();
+        require(timer.resume(801)==0&&!timer.paused()&&!timer.canCheck());
+        timer.waitUntil(1200);
+        require(timer.checkNow()&&timer.manual()&&timer.alarm()==0);
+        require(!timer.checkNow()&&!timer.fire(1200));
+        timer.waitUntil(2000);
+        require(!timer.manual()&&!timer.paused()&&timer.alarm()==2000);
+        timer.pause();
+        require(timer.checkNow()&&!timer.paused()&&timer.manual());
+        timer.waitUntil(3000);
+        require(timer.paused()&&!timer.manual()&&!timer.fire(3001));
+        require(timer.resume(2500)==3000&&timer.fire(3000));
+        timer.pause();
+        require(timer.resume(3200)==0&&!timer.paused());
         require(Rules.seconds("15分")==900);
         require(Rules.seconds("3小时")==10800);
         require(Rules.seconds("1小时 8分 9秒")==4089);
@@ -38,6 +61,11 @@ public final class Checks {
         require(Rules.nextCheck(50000,49000,95000,300000)==62000);
         require(Rules.nextCheck(50000,0,0,300000)==350000);
         require(Rules.nextCheck(50000,0,95000,300000)==95000);
+        require(Rules.busyUntil(50000,3700000,0,65,600)==3700000);
+        require(Rules.busyUntil(50000,120000,0,4,300)==120000);
+        require(Rules.busyUntil(50000,0,0,65,600)==650000);
+        require(Rules.busyUntil(50000,49500,0,65,300)==350000);
+        require(Rules.busyUntil(50000,3700000,90,4,300)==144000);
         require(Rules.nextVisit(50000,300000,900000,800000,120000)==120000);
         require(Rules.nextVisit(50000,300000,100000,800000,120000)==100000);
         require(Rules.nextVisit(50000,300000,900000,0,40000)==62000);

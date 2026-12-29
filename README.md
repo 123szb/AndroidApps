@@ -14,8 +14,8 @@
 | 流影 | [LiuYing](./LiuYing/README.md) | [流影 0.1.1](./LiuYing/流影-0.1.1.apk) | 游戏和视频补帧实验版、悬浮帧率监测 |
 | 遥境 | [YaoJing](./YaoJing/README.md) | [遥境 0.7.1](./YaoJing/遥境-0.7.1.apk) | 扫码直连 IPv6，手机与平板均可离线语音输入到电脑，配套 [Windows 0.6.1](./YaoJing/Windows/YaoJing-0.6.1.exe) |
 | 静域 | [JingYu](./JingYu/README.md) | [静域 0.3](./JingYu/静域-0.3.apk) | 真实环境分段对比、录音滤波、多频反相预测与低频试听 |
-| 岛匠 | [DaoJiang](./DaoJiang/README.md) | [岛匠 1.4.0](./DaoJiang/岛匠-1.4.0.apk) | 海岛奇兵腾讯国服。按勾选顺序就近查找，支持持续计时、灭屏预演及新建首座。自动操作有封号风险 |
-| 岛匠国际版 | [DaoJiangGlobal](./DaoJiangGlobal/README.md) | [岛匠国际版 1.3.0](./DaoJiangGlobal/岛匠国际版-1.3.0.apk) | 海岛奇兵国际服简体中文界面。独立安装，支持按需查找、灭屏预演和施工研究分别计时。自动操作有封号风险 |
+| 岛匠 | [DaoJiang](./DaoJiang/README.md) | [岛匠 1.5.0](./DaoJiang/岛匠-1.5.0.apk) | 海岛奇兵腾讯国服。按勾选顺序查找，支持暂停、立即检查、灭屏回访及新建首座。自动操作有封号风险 |
+| 岛匠国际版 | [DaoJiangGlobal](./DaoJiangGlobal/README.md) | [岛匠国际版 1.4.0](./DaoJiangGlobal/岛匠国际版-1.4.0.apk) | 海岛奇兵国际服简体中文界面。独立安装，支持暂停、立即检查、灭屏回访和施工研究分别计时。自动操作有封号风险 |
 
 ## 应用内更新
 

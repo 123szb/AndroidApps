@@ -9,7 +9,7 @@ final class Visit {
     enum Step { OPEN, CLEAR, ADVISOR, LIST, SELECT, DETAIL, VERIFY, PRODUCTION, GRID, INFO, RESEARCH, AFTER_RESEARCH, BUILD_MENU, PLACE, CANCEL_NEW, CHECK_NEW, ARM_GRID, ARM_INFO, ARM_DETAIL, ARM_VERIFY, EXIT }
     private final IslandService service;
     private final Plan plan;
-    private final boolean dry;
+    private final boolean dry,refresh;
     private Step step=Step.OPEN;
     private final Map<String,Integer> levels=new HashMap<>();
     private final Set<Integer> pages=new HashSet<>();
@@ -45,8 +45,12 @@ final class Visit {
     private final List<String> startedOrder;
     private final boolean single;
     String buildTarget(){return step==Step.BUILD_MENU?wanted:"";}
+    boolean needsResolution(){
+        return checking||step==Step.AFTER_RESEARCH||step==Step.ARM_VERIFY
+                ||step==Step.PLACE||step==Step.CANCEL_NEW;
+    }
     boolean canSlideCatalog(){return (step==Step.BUILD_MENU||step==Step.CHECK_NEW)&&scene!=null&&Catalog.menu(scene);}
-    boolean canRetryNetwork(){return reconnects<2&&!checking&&step!=Step.PLACE&&step!=Step.AFTER_RESEARCH&&step!=Step.ARM_VERIFY;}
+    boolean canRetryNetwork(){return reconnects<2&&!needsResolution();}
     void reconnecting(){
         reconnects++;advance(Step.OPEN);loggedIn=false;findingPlant=false;backToRow=false;hasArmLink=false;
         pages.clear();levels.clear();initialJobs.clear();seenHome=0;stable=0;entered=false;
@@ -64,8 +68,10 @@ final class Visit {
     private String target="";
     private static final String PLANT="原型部队工厂";
 
-    Visit(IslandService service,int mode,String previewKey){
+    Visit(IslandService service,int mode,String previewKey,boolean manual){
         this.service=service;plan=service.plan;dry=mode==Rules.PREVIEW;
+        // A manual visit re-reads busy queues without erasing their timers.
+        refresh=dry||manual;
         single=dry&&Plan.BUILDINGS.contains(previewKey);
         startedOrder=single?Collections.singletonList(previewKey):plan.ordered();
         for(String key:startedOrder)if(Plan.BUILDINGS.contains(key))buildings.add(key);
@@ -74,12 +80,12 @@ final class Visit {
         long labLeft=plan.p.getLong("lab",0)-epoch, buildLeft=plan.p.getLong("build",0)-epoch;
         long armLeft=plan.p.getLong("armory",0)-epoch;
         if(startedOrder.stream().anyMatch(Plan.ARMORY::contains)&&armLeft>1500)armAt=now()+armLeft;
-        armDone=!dry&&armAt>0;
+        armDone=!refresh&&armAt>0;
         labAt=troop>=0&&labLeft>1500?now()+labLeft:0;
         buildAt=buildLeft>1000&&wantsBuilding()?now()+buildLeft:0;
         ownBuildingBusy=buildAt>0;
-        buildingDone=buildings.isEmpty()||!dry&&ownBuildingBusy;
-        tryResearch=troop>=0&&(dry||labAt<=now()+1500);
+        buildingDone=buildings.isEmpty()||!refresh&&ownBuildingBusy;
+        tryResearch=troop>=0&&(refresh||labAt<=now()+1500);
     }
     boolean checkIdle(){return !checking&&!buildingDone&&!findingArmory&&!findingPlant;}
     private boolean wantsBuilding(){return !buildings.isEmpty();}
@@ -142,7 +148,7 @@ final class Visit {
         }
         if(placement!=null&&(step==Step.CANCEL_NEW||step==Step.CHECK_NEW)){
             Placement live=Placement.find(scene);
-            return y==endY&&placement.matches(live)&&live.allows(here,dry,permit&&checking&&mayBuild());
+            return y==endY&&placement.matches(live)&&live.allows(here,dry||service.pausing(),permit&&checking&&mayBuild());
         }
         if(Armory.grid(scene)){
             if(y!=endY)return x==513&&y==453&&endY==186;
@@ -174,7 +180,7 @@ final class Visit {
     void process(Reader.Result d){
         scene=d.scene();permit=false;link=d.armoryLink();visibleRows=d.rows();
         if(link!=null)hasArmLink=true;
-        if(!single&&!startedOrder.equals(plan.ordered())&&!checking&&step!=Step.ARM_VERIFY&&step!=Step.AFTER_RESEARCH){
+        if(!single&&!startedOrder.equals(plan.ordered())&&!needsResolution()){
             if(plan.selected()==0)service.stop("没有勾选项目");
             else service.finishVisit("计划已变更，按新顺序重新检查",now()+12000);
             return;
@@ -259,9 +265,8 @@ final class Visit {
             case SELECT -> {
                 if(findingArmory){openArmory(d);return;}
                 if(findingPlant&&scene.busyFactory()){
-                    long wait=d.seconds()>0?d.seconds()+65:300;
-                    labAt=now()+wait*1000;
-                    plan.p.edit().putLong("lab",System.currentTimeMillis()+wait*1000).apply();
+                    labAt=Rules.busyUntil(now(),labAt,d.seconds(),65,300);
+                    if(d.seconds()>0)remember("lab",labAt);
                     notes.add(d.seconds()>0?"工厂研究中，剩余 "+Rules.duration(d.seconds()):"工厂研究中，稍后复查");
                     plantDone=true;next();return;
                 }
@@ -334,8 +339,8 @@ final class Visit {
                 initialJobs.add(r.name());
                 free=false;
             }
-            if(!free&&busy>0&&(!ownBuildingBusy||dry)){
-                buildAt=now()+(d.seconds()>0?d.seconds():300)*1000+4000;
+            if(!free&&busy>0&&(!ownBuildingBusy||refresh)){
+                buildAt=Rules.busyUntil(now(),buildAt,d.seconds(),4,300);
                 if(d.seconds()>0)remember("build",buildAt);
             }
         }
@@ -479,7 +484,7 @@ final class Visit {
         if(placement==null){placement=current;service.read(490);return;}
         if(!placement.matches(current)||!mayBuild()){fail("摆放状态有变，未提交建造");return;}
         placement=current;
-        if(dry){
+        if(dry||service.pausing()){
             Scene.Point cancel=current.cancel();
             tap(cancel.x(),cancel.y(),Step.CANCEL_NEW,890);return;
         }
@@ -522,8 +527,8 @@ final class Visit {
     private void armGrid(){
         if(!Armory.grid(scene)){retry("未读到研究所列表");return;}
         if(Armory.busy(scene)){
-            armDone=true;armAt=now()+(observedArmory>0?observedArmory+65:600)*1000;
-            remember("armory",armAt);
+            armDone=true;armAt=Rules.busyUntil(now(),armAt,observedArmory,65,600);
+            if(observedArmory>0)remember("armory",armAt);
             notes.add("研究所忙"+(observedArmory>0?"，预计剩余 "+Rules.duration(observedArmory):""));
             next();return;
         }
@@ -556,6 +561,7 @@ final class Visit {
         return age>=0&&age<900000;
     }
     private void next(){
+        if(service.pausing()){service.finishVisit(result(),deadline(1800000));return;}
         stable=0;findingPlant=false;findingArmory=false;constructing=false;offer=null;placement=null;seek=0;
         if(!buildingDone&&buildings.stream().anyMatch(k->!skipped.contains(k))){
             advance(Step.CLEAR);service.read(320);return;
