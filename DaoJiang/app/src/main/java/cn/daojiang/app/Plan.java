@@ -53,6 +53,33 @@ final class Plan {
     static int queue(String name){return BUILDINGS.contains(name)?0:ARMORY.contains(name)?2:1;}
     int position(String name){return Priority.position(ordered(),name,Plan::queue);}
     int selected(){return ordered().size();}
+    String buildTitle(){return p.getString("build.title","建筑");}
+    boolean matchesConstruction(Scene.Row row){
+        return Rules.sameJob(p.getString("build.name",""),p.getInt("build.from",0),row.name(),row.level());
+    }
+    void construction(Scene.Row row,long finishWall){
+        SharedPreferences.Editor edit=p.edit();
+        if(row==null){
+            edit.remove("build").remove("build.name").remove("build.title").remove("build.from").apply();
+            return;
+        }
+        edit.putString("build.title",row.title()).putString("build.name",row.name()).putInt("build.from",row.level());
+        if(finishWall>0)edit.putLong("build",finishWall);else edit.remove("build");
+        // The headquarters is unique. Other types may have a lower, idle copy.
+        if("司令部".equals(row.name())&&row.level()>0){
+            edit.putInt("at.司令部",row.level()).putLong("read.司令部",System.currentTimeMillis())
+                    .remove("state.司令部").remove("omitted.司令部");
+        }
+        if("司令部".equals(row.name())&&finishWall>0)edit.putLong("hq.changed",finishWall);
+        edit.apply();
+    }
+    String constructionLabel(String name){
+        if(!name.equals(p.getString("build.name","")))return "";
+        long left=p.getLong("build",0)-System.currentTimeMillis();
+        if(left<=0)return "";
+        int from=p.getInt("build.from",0);
+        return (from>0?from+"→"+(from+1)+" 级":"施工中")+" · "+Rules.duration((left+999)/1000);
+    }
     int transparency(){return p.getInt("barTransparency",Rules.DEFAULT_TRANSPARENCY);}
     void setTransparency(int percent){p.edit().putInt("barTransparency",percent).apply();}
     boolean enabled(String name){return position(name)>0;}

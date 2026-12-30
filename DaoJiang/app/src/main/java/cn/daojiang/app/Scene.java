@@ -40,7 +40,13 @@ final class Scene {
         return null;
     }
     record Point(int x,int y){}
-    record Row(int y,int level,boolean busy,String name){}
+    record Row(int y,int level,boolean busy,String name,long seconds){
+        Row(int y,int level,boolean busy,String name){this(y,level,busy,name,0);}
+        String title(){
+            String label=name.isEmpty()?"建筑":name;
+            return level>0?label+" "+level+"→"+(level+1):label;
+        }
+    }
     static int r(int c){return c>>16&255;}
     static int g(int c){return c>>8&255;}
     static int b(int c){return c&255;}

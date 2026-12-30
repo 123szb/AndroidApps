@@ -24,6 +24,8 @@ public final class IslandService extends AccessibilityService {
     };
     Plan plan;
     private TaskBar badge;
+    private String launcher="";
+    private final Runnable settleOverlay=this::syncOverlay;
     private VisitSchedule schedule=new VisitSchedule();
     private boolean pausePending;
     private Visit visit;
@@ -81,21 +83,76 @@ public final class IslandService extends AccessibilityService {
         render();
     }
     void updateTransparency(int percent){
-        if(badge!=null)badge.setAlpha(Rules.barAlpha(percent));
+        if(badge==null)return;
+        badge.setAlpha(Rules.barAlpha(percent));
+        // The slider belongs to this app. Never leave an invisible touch target above it.
+        if(badge.getVisibility()==View.VISIBLE)syncOverlay();
+    }
+    private String focusedPackage(){
+        // A tap on our non-focusable strip may change the active accessibility
+        // root temporarily. Follow the focused application underneath instead.
+        for(AccessibilityWindowInfo window:getWindows()){
+            if(!window.isFocused())continue;
+            if(window.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION)return "";
+            AccessibilityNodeInfo root=window.getRoot();
+            if(root!=null&&root.getPackageName()!=null)return root.getPackageName().toString();
+        }
+        return current();
+    }
+    void syncOverlay(){
+        if(badge==null||!running)return;
+        String front=badge.getAlpha()>0&&awake()&&!locked()?focusedPackage():"";
+        boolean desktop=!launcher.isEmpty()&&launcher.equals(front);
+        boolean visible=desktop||Edition.GAME.equals(front);
+        WindowManager.LayoutParams params=(WindowManager.LayoutParams)badge.getLayoutParams();
+        int flags=visible?params.flags&~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE:
+                params.flags|WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        if(!visible)badge.setVisibility(View.GONE);
+        WindowManager wm=getSystemService(WindowManager.class);
+        int top=0;
+        if(desktop){
+            float dp=getResources().getDisplayMetrics().density;
+            int inset=wm.getMaximumWindowMetrics().getWindowInsets().getInsetsIgnoringVisibility(
+                    WindowInsets.Type.statusBars()|WindowInsets.Type.displayCutout()).top;
+            top=Math.max(inset,Math.round(24*dp))+Math.round(6*dp);
+        }
+        if(params.flags!=flags||params.y!=top){
+            params.flags=flags;
+            params.y=top;
+            try{wm.updateViewLayout(badge,params);}
+            catch(WindowManager.BadTokenException|WindowManager.InvalidDisplayException|
+                    IllegalArgumentException|SecurityException e){
+                stop("顶部操作条连接已断开，请重新启动任务");return;
+            }
+        }
+        if(visible)badge.setVisibility(View.VISIBLE);
+    }
+    private void refreshOverlay(){
+        if(!running||badge==null)return;
+        syncOverlay();
+        // Focus and rotation sometimes settle after the first window event.
+        main.removeCallbacks(settleOverlay);
+        main.postDelayed(settleOverlay,220);
     }
     private boolean showBar(){
         if(this!=instance)return false;
         if(badge!=null&&badge.isAttachedToWindow())return true;
+        ComponentName home=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                .resolveActivity(getPackageManager());
+        launcher=home==null||"android".equals(home.getPackageName())?"":home.getPackageName();
         TaskBar t=new TaskBar(this,this::togglePause,this::checkNow,()->stop("已手动停止"));
+        t.setVisibility(View.GONE);
         t.setAlpha(Rules.barAlpha(plan.transparency()));
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(-2,-2,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        |WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
                 PixelFormat.TRANSLUCENT);
         p.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
+        p.setFitInsetsTypes(0); // Apply a display-relative offset on the launcher only.
         try{
             getSystemService(WindowManager.class).addView(t,p);
-            badge=t;return true;
+            badge=t;main.post(this::refreshOverlay);return true;
         }catch(WindowManager.BadTokenException|WindowManager.InvalidDisplayException|SecurityException e){
             // A detached accessibility window must never start an unattended task.
             badge=null;stop("顶部操作条暂不可用，请等待无障碍重新连接后再启动");
@@ -129,7 +186,9 @@ public final class IslandService extends AccessibilityService {
         if(cpu!=null&&cpu.isHeld())cpu.release();
         plan.p.edit().remove("next").apply();
     }
-    private void togglePause(){
+    boolean paused(){return schedule.paused();}
+    boolean canCheck(){return running&&!pausePending&&schedule.canCheck();}
+    void togglePause(){
         if(!running||pausePending)return;
         if(schedule.paused()){
             long due=schedule.resume(now());
@@ -148,7 +207,7 @@ public final class IslandService extends AccessibilityService {
         schedule.pause();
         say("已暂停");
     }
-    private void checkNow(){
+    void checkNow(){
         if(!running||pausePending||!schedule.checkNow())return;
         cancelWork();
         enter();
@@ -175,7 +234,7 @@ public final class IslandService extends AccessibilityService {
     }
     private void waitUntil(long due,String note){
         epoch++;
-        long wakeAt=Math.max(due,now()+1000);
+        long wakeAt=Math.max(due,now()+250);
         schedule.waitUntil(wakeAt);
         if(schedule.paused()||pausePending){pauseNow();return;}
         plan.p.edit().putLong("next",wakeAt).putInt("boot",boot()).apply();
@@ -285,7 +344,7 @@ public final class IslandService extends AccessibilityService {
     }
     private void completeVisit(String note,long due){
         if(cpu.isHeld())cpu.release();
-        if(mode==Rules.LOOP)waitUntil(Math.max(now()+12000,due),"计时中");
+        if(mode==Rules.LOOP)waitUntil(due,"计时中");
         else if(delayedPreview)stop(note+(wasOff?(awake()?" · 已唤醒，未恢复灭屏":" · 已唤醒并恢复灭屏"):" · 到点时屏幕已亮"));
         else stop(note);
     }
@@ -369,7 +428,7 @@ public final class IslandService extends AccessibilityService {
                     if(!rect.equals(window(id))){read(500);return;}
                     if(result==null||now()-time>3200){visit.retry("画面过期或无法截取");return;}
                     windowId=id;frameTime=time;frame=rect;
-                    visit.process(result);
+                    visit.process(result,time);
                 });
             }
         };
@@ -405,7 +464,12 @@ public final class IslandService extends AccessibilityService {
         },main))stop("系统未接受手势");
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent e){
+        refreshOverlay();
         if(awaitUnlock&&running&&awake()&&!locked()){awaitUnlock=false;later(1100,this::enter);}
+    }
+    @Override public void onConfigurationChanged(android.content.res.Configuration configuration){
+        super.onConfigurationChanged(configuration);
+        refreshOverlay();
     }
     @Override public void onInterrupt(){if(running)stop("服务被中断");}
     @Override public void onDestroy(){

@@ -9,7 +9,7 @@ final class Visit {
     enum Step { OPEN, CLEAR, ADVISOR, LIST, SELECT, DETAIL, VERIFY, PRODUCTION, GRID, INFO, RESEARCH, AFTER_RESEARCH, BUILD_MENU, PLACE, CANCEL_NEW, CHECK_NEW, ARM_GRID, ARM_INFO, ARM_DETAIL, ARM_VERIFY, EXIT }
     private final IslandService service;
     private final Plan plan;
-    private final boolean dry,refresh;
+    private final boolean dry;
     private Step step=Step.OPEN;
     private final Map<String,Integer> levels=new HashMap<>();
     private final Set<Integer> pages=new HashSet<>();
@@ -29,6 +29,9 @@ final class Visit {
     private final Set<String> skipped=new HashSet<>();
     private boolean entered;
     private long provisional,armAt,observedArmory;
+    private long captured,armCaptured,retryAt;
+    private int clockReads,nearFinishReads;
+    private boolean waitingForBuilder;
     private final Map<String,Integer> sourceTabs=new HashMap<>();
     private final Set<String> missing=new HashSet<>();
     private Catalog.Offer offer;
@@ -58,12 +61,7 @@ final class Visit {
         constructing=false;offer=null;placement=null;missing.clear();sourceTabs.clear();
     }
     long recheckAt(){
-        long due=now()+120000;
-        if(provisional>now())due=provisional;
-        if(buildAt>now())due=Math.min(due,buildAt);
-        if(labAt>now())due=Math.min(due,labAt);
-        if(armAt>now())due=Math.min(due,armAt);
-        return due;
+        return deadline(Rules.RETRY_MS);
     }
     private String target="";
     private static final String PLANT="原型部队工厂";
@@ -71,7 +69,7 @@ final class Visit {
     Visit(IslandService service,int mode,String previewKey,boolean manual){
         this.service=service;plan=service.plan;dry=mode==Rules.PREVIEW;
         // A manual visit re-reads busy queues without erasing their timers.
-        refresh=dry||manual;
+        boolean refresh=dry||manual;
         single=dry&&Plan.BUILDINGS.contains(previewKey);
         startedOrder=single?Collections.singletonList(previewKey):plan.ordered();
         for(String key:startedOrder)if(Plan.BUILDINGS.contains(key))buildings.add(key);
@@ -80,12 +78,13 @@ final class Visit {
         long labLeft=plan.p.getLong("lab",0)-epoch, buildLeft=plan.p.getLong("build",0)-epoch;
         long armLeft=plan.p.getLong("armory",0)-epoch;
         if(startedOrder.stream().anyMatch(Plan.ARMORY::contains)&&armLeft>1500)armAt=now()+armLeft;
-        armDone=!refresh&&armAt>0;
+        armDone=!refresh&&!Rules.dueSoon(armLeft);
         labAt=troop>=0&&labLeft>1500?now()+labLeft:0;
         buildAt=buildLeft>1000&&wantsBuilding()?now()+buildLeft:0;
-        ownBuildingBusy=buildAt>0;
-        buildingDone=buildings.isEmpty()||!refresh&&ownBuildingBusy;
-        tryResearch=troop>=0&&(refresh||labAt<=now()+1500);
+        // The player can finish or start a different job between visits.
+        // A cached construction time is not evidence that the worker is busy.
+        buildingDone=buildings.isEmpty();
+        tryResearch=troop>=0&&(refresh||Rules.dueSoon(labLeft));
     }
     boolean checkIdle(){return !checking&&!buildingDone&&!findingArmory&&!findingPlant;}
     private boolean wantsBuilding(){return !buildings.isEmpty();}
@@ -113,14 +112,22 @@ final class Visit {
         if(checking&&!verified){
             service.stop(result()+"，请核实后重启");
         }else if(step==Step.AFTER_RESEARCH||step==Step.ARM_VERIFY)service.stop(result()+"，请核实研究状态");
-        else service.finishVisit(result(),Math.min(now()+300000,deadline(300000)));
+        else service.finishVisit(result(),deadline(Rules.RETRY_MS));
     }
     private long deadline(long fallback){
-        long time=now(),later=time+fallback;
+        long time=now();
         boolean wantsArm=startedOrder.stream().anyMatch(k->Plan.ARMORY.contains(k)
                 &&plan.p.getInt("at."+k,0)<plan.limit(k));
-        return Rules.nextVisit(time,fallback,buildAt>0?buildAt:wantsBuilding()?later:0,
-                labAt>0?labAt:plan.troop()>=0?later:0,armAt>0?armAt:wantsArm?later:0);
+        long due=Rules.nextVisit(time,fallback,wantsBuilding()?buildAt:0,
+                plan.troop()>=0?labAt:0,wantsArm?armAt:0);
+        if(retryAt>0)due=Math.min(due,retryAt);
+        if((wantsBuilding()&&buildAt==0)||(plan.troop()>=0&&labAt==0)||(wantsArm&&armAt==0))
+            due=Math.min(due,time+fallback);
+        return due;
+    }
+    private void retryClock(){
+        long due=now()+Rules.RETRY_MS;
+        if(retryAt==0||retryAt>due)retryAt=due;
     }
     private void done(){
         if(notes.isEmpty())notes.add("没有符合计划的升级");
@@ -177,7 +184,8 @@ final class Visit {
                 ||here.equals(scene.assistant())||here.equals(scene.arrow())||here.equals(scene.factoryIcon())
                 ||!dry&&step==Step.OPEN&&here.equals(pending)&&scene.drops().contains(here);
     }
-    void process(Reader.Result d){
+    void process(Reader.Result d,long capturedAt){
+        captured=capturedAt;
         scene=d.scene();permit=false;link=d.armoryLink();visibleRows=d.rows();
         if(link!=null)hasArmLink=true;
         if(!single&&!startedOrder.equals(plan.ordered())&&!needsResolution()){
@@ -187,6 +195,14 @@ final class Visit {
         }
 
         if(step==Step.EXIT||step==Step.CLEAR||step==Step.OPEN){
+            // If the user already opened the builder list, use it before leaving.
+            if(step==Step.OPEN&&scene.list()&&wantsBuilding()&&!buildingDone){
+                Scene.Row job=busyRow(d.rows());
+                if(job!=null&&job.seconds()>0&&!Rules.dueSoon(job.seconds()*1000)){
+                    recordConstruction(job,Rules.busyUntil(captured,0,job.seconds()));
+                    notes.add(job.title()+" 正在升级");buildingDone=ownBuildingBusy=true;
+                }
+            }
             if(Armory.grid(scene)){tap(965,105,step,730);return;}
             if(Catalog.menu(scene)){
                 tap(660,168,step,820);
@@ -227,7 +243,6 @@ final class Visit {
                 }
                 if(!tapped.isEmpty())notes.add("点选 "+tapped.size()+" 处陆地产出");
                 if(buildingDone){
-                    if(ownBuildingBusy)notes.add("施工计时中");
                     next();return;
                 }
             }
@@ -257,7 +272,7 @@ final class Visit {
             }
             case ADVISOR -> {
                 if(!scene.advisor()){retry("未识别到助手");return;}
-                if(checkIdle())free=d.free()&&!ownBuildingBusy;
+                if(checkIdle())free=d.free();
                 if(findingArmory&&link!=null){plan.p.edit().remove("entry.研究所").remove("state.研究所").apply();tap(link.x(),link.y(),Step.SELECT,1400);return;}
                 lists++;tap(659,96,Step.LIST,650);
             }
@@ -265,9 +280,10 @@ final class Visit {
             case SELECT -> {
                 if(findingArmory){openArmory(d);return;}
                 if(findingPlant&&scene.busyFactory()){
-                    labAt=Rules.busyUntil(now(),labAt,d.seconds(),65,300);
+                    labAt=Rules.busyUntil(captured,labAt,d.seconds());
+                    if(labAt==0)retryClock();
                     if(d.seconds()>0)remember("lab",labAt);
-                    notes.add(d.seconds()>0?"工厂研究中，剩余 "+Rules.duration(d.seconds()):"工厂研究中，稍后复查");
+                    notes.add(labAt>0?"工厂研究中":"工厂研究中，时间未读清");
                     plantDone=true;next();return;
                 }
                 Scene.Point button=findingPlant?scene.factoryIcon():scene.arrow();
@@ -300,8 +316,8 @@ final class Visit {
                     if(++retry<=3){service.read(1100);return;}
                     service.stop(result()+" · 研究状态未确认，请查看工厂");return;
                 }
-                labAt=provisional;
-                plan.p.edit().putLong("lab",System.currentTimeMillis()+Math.max(0,labAt-now())).apply();
+                labAt=Rules.busyUntil(captured,provisional,d.seconds());
+                remember("lab",labAt);
                 notes.add(target+"研究已开始，"+Rules.duration(seconds));plantDone=true;next();
             }
             default -> fail("界面变化");
@@ -316,32 +332,79 @@ final class Visit {
         if(point==null){retry("未找到岛上助手");return;}
         tap(point.x(),point.y(),Step.ADVISOR,735);
     }
+    private static Scene.Row busyRow(List<Scene.Row> rows){
+        Scene.Row first=null;
+        for(Scene.Row row:rows){
+            if(!row.busy())continue;
+            if(first==null||row.seconds()>0&&(first.seconds()==0||row.seconds()<first.seconds()))first=row;
+        }
+        return first;
+    }
+    private void recordConstruction(Scene.Row row,long due){
+        buildAt=due;
+        long left=due-now();
+        plan.construction(row,left>0?System.currentTimeMillis()+left:0);
+    }
+    private boolean observeWorker(Reader.Result d,boolean research){
+        Scene.Row job=busyRow(d.rows());
+        if(job==null){
+            if(research||page>0)return false;
+            if(waitingForBuilder){
+                // The timer disappeared. Ask the advisor for a fresh free-worker
+                // signal before selecting any upgrade, never infer it from time.
+                waitingForBuilder=false;
+                tap(990,89,Step.CLEAR,640);
+                return true;
+            }
+            if(free){
+                ownBuildingBusy=false;
+                if(buildAt>0||plan.p.contains("build"))recordConstruction(null,0);
+            }else if(clockReads++<2){
+                service.say("核对工人状态");service.read(570);return true;
+            }
+            return false;
+        }
+        free=false;ownBuildingBusy=true;
+        boolean same=plan.matchesConstruction(job);
+        long finish=Rules.busyUntil(captured,same?buildAt:0,job.seconds());
+        if((job.seconds()==0||job.name().isEmpty())&&clockReads++<2){
+            service.say("重读建筑计时");service.read(560);return true;
+        }
+        if(job.name().isEmpty()&&same&&finish>0){
+            job=new Scene.Row(job.y(),job.level(),true,plan.p.getString("build.name",""),job.seconds());
+        }
+        recordConstruction(job,finish);
+        if(!dry&&!research&&finish>0&&Rules.dueSoon(finish-now())&&nearFinishReads++<2){
+            waitingForBuilder=true;
+            service.say(job.name()+"即将完工");
+            service.read(Math.max(450,finish-now()+350));return true;
+        }
+        if(finish<=0&&wantsBuilding())retryClock();
+        return false;
+    }
     private void list(Reader.Result d){
         if(!scene.list()){retry("找不到建筑列表");return;}
         int busy=0;
         for(Scene.Row row:d.rows())if(row.busy())busy++;
         if(checking){
-            boolean match=d.rows().stream().anyMatch(r->r.busy()&&r.name().equals(target)&&r.level()==from);
-            if(!match||initialJobs.contains(target)||busy<=initialBusy){
+            Scene.Row match=d.rows().stream().filter(r->r.busy()&&r.name().equals(target)&&r.level()==from)
+                    .findFirst().orElse(null);
+            if(match==null||initialJobs.contains(target)||busy<=initialBusy){
                 retry("未看到目标建筑新增的升级队列");return;
             }
-            verified=true;checking=false;buildAt=provisional;
-            remember("build",buildAt);
-            if("司令部".equals(target))plan.p.edit().putLong("hq.changed",System.currentTimeMillis()+Math.max(0,buildAt-now())).apply();
+            verified=true;checking=false;
+            recordConstruction(match,Rules.busyUntil(captured,provisional,match.seconds()));
             notes.add(target+" "+from+"→"+(from+1)+" 已开工，"+Rules.duration(seconds));
             service.say(target+"已开工");
             buildingDone=true;next();return;
         }
         boolean research=findingArmory||findingPlant;
+        if(observeWorker(d,research))return;
         if(!research&&page==0){
             initialBusy=busy;initialJobs.clear();
             for(Scene.Row r:d.rows())if(r.busy()){
                 initialJobs.add(r.name());
                 free=false;
-            }
-            if(!free&&busy>0&&(!ownBuildingBusy||refresh)){
-                buildAt=Rules.busyUntil(now(),buildAt,d.seconds(),4,300);
-                if(d.seconds()>0)remember("build",buildAt);
             }
         }
         boolean repeated=!pages.add(scene.pageKey());
@@ -365,8 +428,12 @@ final class Visit {
             next();return;
         }
         if(!free){
-            notes.add(busy>0&&d.seconds()>0?"工人忙，剩余 "+Rules.duration(d.seconds()):"等待建筑工人");
-            if(buildAt==0)buildAt=now()+300000;
+            for(Scene.Row row:d.rows())if(row.busy()){
+                String detail=row.seconds()>0?" 正在升级":buildAt>0?" 沿用上次计时":" 时间未读清，稍后复查";
+                notes.add(row.title()+detail);
+            }
+            if(busy==0)notes.add(buildAt>0?"工人状态未读清，沿用上次计时":"工人状态未确认，稍后复查");
+            if(buildAt<=0)retryClock();
             buildingDone=true;next();return;
         }
         if(backToRow){
@@ -489,7 +556,7 @@ final class Visit {
             tap(cancel.x(),cancel.y(),Step.CANCEL_NEW,890);return;
         }
         checking=permit=true;seek=0;
-        provisional=now()+seconds*1000+5500;
+        provisional=now()+seconds*1000;
         Scene.Point confirm=current.confirm();
         tap(confirm.x(),confirm.y(),Step.CHECK_NEW,2000);
     }
@@ -507,7 +574,7 @@ final class Visit {
             return;
         }
         verified=buildingDone=true;checking=false;buildAt=provisional;
-        remember("build",buildAt);
+        recordConstruction(new Scene.Row(0,0,true,wanted),buildAt);
         plan.p.edit().putString("state."+wanted,"新建中").remove("entry."+wanted).remove("omitted."+wanted).apply();
         if("研究所".equals(wanted))armDone=true;
         if(PLANT.equals(wanted))plantDone=true;
@@ -521,15 +588,16 @@ final class Visit {
         if(Armory.grid(scene)){advance(Step.ARM_GRID);armGrid();return;}
         Scene.Point lens=Armory.magnifier(scene);
         if(lens==null){retry("未识别到研究所放大镜");return;}
-        observedArmory=d.seconds();
+        observedArmory=d.seconds();armCaptured=captured;
         tap(lens.x(),lens.y(),Step.ARM_GRID,900);
     }
     private void armGrid(){
         if(!Armory.grid(scene)){retry("未读到研究所列表");return;}
         if(Armory.busy(scene)){
-            armDone=true;armAt=Rules.busyUntil(now(),armAt,observedArmory,65,600);
+            armDone=true;armAt=Rules.busyUntil(armCaptured,armAt,observedArmory);
+            if(armAt==0)retryClock();
             if(observedArmory>0)remember("armory",armAt);
-            notes.add("研究所忙"+(observedArmory>0?"，预计剩余 "+Rules.duration(observedArmory):""));
+            notes.add(armAt>0?"研究所忙":"研究所忙，时间未读清");
             next();return;
         }
         List<Scene.Point> icons=Armory.icons(scene);
@@ -598,7 +666,7 @@ final class Visit {
     private void skipBuilding(){
         notes.add(target+"未确认可用普通资源升级");
         skipped.add(target);
-        buildingDone=true;buildAt=now()+300000;next();
+        buildingDone=true;retryAt=now()+300000;next();
     }
     private void detail(Reader.Result d,boolean lab){
         if(!scene.detail()){retry("无法读取升级详情");return;}
@@ -636,7 +704,7 @@ final class Visit {
             next();
             return;
         }
-        long wait=seconds*1000+5500;
+        long wait=seconds*1000;
         Scene.Point button=scene.upgradeButton();
         if(button==null){fail("没有识别到普通升级按钮");return;}
         provisional=now()+wait;

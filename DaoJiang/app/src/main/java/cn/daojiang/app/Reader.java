@@ -49,23 +49,30 @@ final class Reader {
         // Reading a wide empty area after the small clock can drop the leading
         // 1. Cross-check the same glyphs with a tight crop and a white-ink mask.
         float scale=raw.getHeight()/(float)Scene.H;
-        int w=Math.round(148*scale),h=Math.round(29*scale);
+        int w=Math.round(170*scale),h=Math.round(29*scale);
         int left=Math.round((729-Scene.inset(raw.getWidth(),raw.getHeight()))*scale);
         int[] data=new int[w*h];
         raw.getPixels(data,0,w,left,Math.round((y-13)*scale),w,h);
         long digits=MinuteClock.read(data,w,h,208);
         if(digits>0&&digits==MinuteClock.read(data,w,h,211))return digits;
-        long plain=Rules.seconds(read(raw,729,y-13,135,28,false));
-        long inverse=Rules.seconds(read(raw,730,y-15,233,31,true));
+        // Keep a short clock tightly cropped, but leave room for the hour prefix.
+        int last=0;
+        for(int i=0;i<data.length;i++){
+            if(Scene.b(data[i])>201&&Scene.g(data[i])>205&&Scene.r(data[i])>205){
+                last=Math.max(last,i%w+1);
+                data[i]=0xff000000;
+            }else data[i]=0xffffffff;
+        }
+        int tight=Math.min(170,Math.max(48,Math.round(last/scale)+6));
+        long plain=MinuteClock.parse(read(raw,729,y-13,tight,28,false));
+        long inverse=MinuteClock.parse(read(raw,730,y-15,190,31,true));
         if(plain>0&&plain==inverse)return plain;
         if(digits>0&&(plain==digits||inverse==digits))return digits;
-        for(int i=0;i<data.length;i++)data[i]=Scene.b(data[i])>201&&Scene.g(data[i])>205
-                &&Scene.r(data[i])>205?0xff000000:0xffffffff;
         Bitmap mask=Bitmap.createBitmap(data,w,h,Bitmap.Config.ARGB_8888);
         Bitmap large=Bitmap.createScaledBitmap(mask,w*2,h*2,true);
         try{
             int width=Scene.contentWidth(w,h);
-            long masked=Rules.seconds(read(large,Scene.inset(w,h),0,width-1,Scene.H,false));
+            long masked=MinuteClock.parse(read(large,Scene.inset(w,h),0,width-1,Scene.H,false));
             return Rules.clockReading(plain,inverse,masked);
         }finally{large.recycle();mask.recycle();}
     }
@@ -117,9 +124,8 @@ final class Reader {
         }else if(s.list()){
             for(Scene.Row row:s.rows()){
                 String label=read(raw,364,row.y()-15,180,35,false).replaceAll("[^一-龥]","");
-                rows.add(new Scene.Row(row.y(),row.level(),row.busy(),s.rowLabel(row.y(),label)));
-                if(!row.busy())continue;
-                long remaining=constructionTime(raw,row.y());
+                long remaining=row.busy()?constructionTime(raw,row.y()):0;
+                rows.add(new Scene.Row(row.y(),row.level(),row.busy(),s.rowLabel(row.y(),label),remaining));
                 if(remaining>0&&(seconds==0||remaining<seconds))seconds=remaining;
             }
         }else if(s.rewardOffer()){

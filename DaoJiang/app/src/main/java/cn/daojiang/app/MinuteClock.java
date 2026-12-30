@@ -1,10 +1,12 @@
 package cn.daojiang.app;
 
-/** Read the small white countdown on a busy builder row. A normal OCR pass
- * still handles hours, days and unknown font scales. Never use this for costs. */
+/** Small white countdown on a busy builder row. Never use this for costs. */
 final class MinuteClock {
     private MinuteClock(){}
-    // Six-column occupancy, top to bottom. 10 and 11 are 分 and 秒.
+    // The vertical gaps in 小 and 时 split each character into two runs.
+    // Only their complete sequence is valid as an hour marker.
+    private static final String TOKENS="0123456789分秒ABCD";
+    // Six-column occupancy, top to bottom.
     private static final int[][] SHAPES={
         {30,50,35,35,35,35,50,30,28},{63,15,15,15,15,15,15,15,15},
         {30,55,3,6,12,24,24,63,63},{62,14,12,30,7,3,7,62,28},
@@ -14,9 +16,12 @@ final class MinuteClock {
         {16,18,0,63,10,2,18,18,36},{16,4,17,25,16,49,2,4,8},
         {63,15,7,7,7,7,7,7,7},{28,54,54,30,55,35,35,62,28},
         {30,51,51,49,49,51,51,30,12},{30,48,32,62,50,35,50,30,28},
-        {16,16,17,25,16,49,18,20,24},{12,8,24,54,62,63,14,6,6}
+        {16,16,17,25,16,49,18,20,24},{12,8,24,54,62,63,14,6,6},
+        {28,54,6,14,12,24,16,63,63},{12,8,24,52,62,63,6,4,4},
+        {1,1,1,17,17,49,33,1,7},{32,48,16,24,12,14,15,7,4},
+        {63,35,35,63,35,35,35,63,32},{4,4,4,4,20,20,4,4,28}
     };
-    private static final int[] VALUES={0,1,2,3,4,5,6,7,8,9,10,11,1,8,0,6,11,4};
+    private static final int[] VALUES={0,1,2,3,4,5,6,7,8,9,10,11,1,8,0,6,11,4,2,4,12,13,14,15};
     private static int split(int n,int count,int i){
         return n/count*i+Math.min(n%count,i);
     }
@@ -55,10 +60,15 @@ final class MinuteClock {
             if(begin<0)continue;
             int value=glyph(ink,width,begin,x,top,bottom);
             if(value<0)return 0;
-            text.append("0123456789分秒".charAt(value));
+            text.append(TOKENS.charAt(value));
             begin=-1;top=height;bottom=0;
         }
-        String result=text.toString();
-        return result.matches("[1-5]?[0-9]分[1-5]?[0-9]秒")?Rules.seconds(result):0;
+        return parse(text.toString().replace("ABCD","小时"));
+    }
+    static long parse(String value){
+        String text=value.replaceAll("\\s","").replace('O','0').replace('o','0');
+        if(!text.matches("(?:[0-9]天)?(?:[0-9]{1,2}(?:小时|时))?(?:[0-5]?[0-9]分(?:钟)?)?(?:[0-5]?[0-9]秒)?"))return 0;
+        long seconds=Rules.seconds(text);
+        return seconds<=7*86400?seconds:0;
     }
 }

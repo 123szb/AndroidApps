@@ -17,12 +17,13 @@ public final class MainActivity extends Activity {
     private static final int TEAL=Edition.INTERNATIONAL?0xff195996:0xff006859,INK=0xff152f32,MUTED=0xff4c676a;
     private final Handler h=new Handler(Looper.getMainLooper());
     private final Map<String,TextView> orderBadges=new LinkedHashMap<>();
+    private Runnable refreshBuilding;
     private Plan plan;
     private LinearLayout items,categories;
     private ScrollView itemScroll;
     private static final int BUILDINGS=0,PROTOTYPES=1,ARMORY=2;
     private final TextView[] sections=new TextView[3];
-    private TextView state,info,choice,access,timer,run,preview;
+    private TextView state,info,choice,access,timer,run,preview,pause,checkNow;
     private boolean stackControls;
     private int section;
     private final int[] groups=new int[3];
@@ -106,6 +107,17 @@ public final class MainActivity extends Activity {
         LinearLayout actions=box(card,false);
         run=button(actions,"开始运行",()->begin(false));expand(run);run.setBackground(shape(Edition.INTERNATIONAL?0xffbfe6ff:0xffc3f39d,12));
         preview=button(actions,"预演",()->begin(true));expand(preview);preview.setTextColor(Color.WHITE);
+        pause=tab(actions,"暂停",()->{
+            IslandService s=IslandService.instance;
+            if(s!=null&&s.running)s.togglePause();
+            refresh();
+        });
+        checkNow=tab(actions,"立即检查",()->{
+            IslandService s=IslandService.instance;
+            if(s!=null&&s.canCheck())s.checkNow();
+            refresh();
+        });
+        pause.setTextColor(Color.WHITE);checkNow.setTextColor(Color.WHITE);
         gap(card,8);info=text(card,"",14,0xffe5f6ef,false);
         LinearLayout perms=box(page,false);
         access=button(perms,"无障碍",this::permission);expand(access);
@@ -156,6 +168,7 @@ public final class MainActivity extends Activity {
     }
     private void populate(){
         orderBadges.clear();
+        refreshBuilding=null;
         items.removeAllViews();
         for(int i=0;i<sections.length;i++){
             sections[i].setSelected(i==section);
@@ -252,28 +265,41 @@ public final class MainActivity extends Activity {
             int n=plan.limit(name);limit.setText(n+"级");
             minus.setAlpha(n<=1?.25f:1);plus.setAlpha(n>=30?.25f:1);
             String status=plan.availability(name);
-            if(cur>0)level.setText("最近 "+cur+" 级"+(cur>=n?" · 达标":"")+(status.isEmpty()?"":" · "+status));
+            String active=plan.constructionLabel(name);
+            if(!active.isEmpty())level.setText(active);
+            else if(cur>0)level.setText("最近 "+cur+" 级"+(cur>=n?" · 达标":"")+(status.isEmpty()?"":" · "+status));
             else level.setText(status.isEmpty()?"待检查":status);
         };
+        if(!plan.constructionLabel(name).isEmpty())refreshBuilding=update;
         minus.setOnClickListener(v->{plan.p.edit().putInt("to."+name,Math.max(1,plan.limit(name)-1)).apply();update.run();});
         plus.setOnClickListener(v->{plan.p.edit().putInt("to."+name,Math.min(30,plan.limit(name)+1)).apply();update.run();});
         update.run();gap(items,4);
     }
+    private void refreshControls(IslandService s,boolean active){
+        run.setText(active?"立即停止":"开始运行");
+        preview.setVisibility(active?View.GONE:View.VISIBLE);
+        pause.setVisibility(active?View.VISIBLE:View.GONE);
+        checkNow.setVisibility(active?View.VISIBLE:View.GONE);
+        if(!active)return;
+        pause.setText(s.paused()?"继续":"暂停");
+        pause.setEnabled(!s.pausing());pause.setAlpha(pause.isEnabled()?1f:.45f);
+        checkNow.setEnabled(s.canCheck());checkNow.setAlpha(checkNow.isEnabled()?1f:.45f);
+    }
     private void refresh(){
+        if(refreshBuilding!=null)refreshBuilding.run();
         IslandService s=IslandService.instance;
         boolean active=s!=null&&s.running;
         choice.setText(Edition.SERVER+"  /  已选 "+plan.selected()+" 项  ·  查看顺序 ›");
         state.setText(active?s.status():"已停止");
         String last=plan.p.getString("last","按优先顺序勾选项目，设置目标上限。预演不会消耗资源。");
-        info.setText(last+remaining("build","建筑")+remaining("lab","原型部队")+remaining("armory","研究所"));
-        run.setText(active?"立即停止":"开始运行");
-        preview.setEnabled(!active);preview.setAlpha(active?.45f:1);
+        info.setText(last+remaining("build",plan.buildTitle())+remaining("lab","原型部队")+remaining("armory","研究所"));
+        refreshControls(s,active);
         access.setText(s==null?"开启无障碍":"无障碍已开");
         timer.setText(Bell.precise(this)?"精确计时":"计时授权");
     }
     private String remaining(String key,String title){
-        long left=(plan.p.getLong(key,0)-System.currentTimeMillis())/1000;
-        return left>0?"\n"+title+"预计剩余 "+Rules.duration(left):"";
+        long left=plan.p.getLong(key,0)-System.currentTimeMillis();
+        return left>0?"\n"+title+" · 剩余 "+Rules.duration((left+999)/1000):"";
     }
     private final Runnable clock=new Runnable(){public void run(){refresh();h.postDelayed(this,1000);}};
     @Override public void onResume(){super.onResume();populate();clock.run();}
@@ -305,6 +331,8 @@ public final class MainActivity extends Activity {
     private void begin(boolean dry){
         IslandService s=IslandService.instance;
         if(s==null){permission();return;}
+        // A one-shot preview may have ended since the last dashboard update.
+        if(!s.running&&pause.getVisibility()==View.VISIBLE){refresh();return;}
         if(s.running){s.stop("已手动停止");refresh();return;}
         if(plan.selected()==0){Toast.makeText(this,"请先勾选升级或研究项目",Toast.LENGTH_SHORT).show();return;}
         if(!dry){launch(Rules.LOOP);return;}
@@ -352,9 +380,9 @@ public final class MainActivity extends Activity {
         body.addView(slider,new LinearLayout.LayoutParams(-1,dp(44)));
         LinearLayout ends=box(body,false);
         expand(text(ends,"不透明",13,MUTED,false));
-        text(ends,"更透明",13,MUTED,false);
+        text(ends,"完全透明",13,MUTED,false);
         gap(body,12);
-        text(body,"向右拖动让顶部操作条更透明。最多可调至 90%，保留按钮轮廓。调整后自动保存。",14,MUTED,false);
+        text(body,"操作条只在手机桌面和本服游戏中显示。调至 100% 会完全隐藏，点击可穿透。仍可在首页暂停、检查或停止。",14,MUTED,false);
         slider.setProgress(plan.transparency());
         Runnable render=()->{
             int percent=slider.getProgress();

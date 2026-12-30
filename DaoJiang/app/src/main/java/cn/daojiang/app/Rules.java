@@ -5,7 +5,8 @@ import java.util.regex.Pattern;
 
 final class Rules {
     static final int PREVIEW=0, LOOP=2;
-    static final int DEFAULT_TRANSPARENCY=30,MAX_TRANSPARENCY=90;
+    static final int DEFAULT_TRANSPARENCY=30,MAX_TRANSPARENCY=100;
+    static final long LEAD_MS=5000L,RETRY_MS=30000L;
     static float barAlpha(int transparency){
         return (100-Math.max(0,Math.min(MAX_TRANSPARENCY,transparency)))/100f;
     }
@@ -49,17 +50,24 @@ final class Rules {
     static long nextCheck(long now,long build,long lab,long fallback){
         return nextVisit(now,fallback,build,lab);
     }
-    // A manual refresh may see a busy queue before the timer text has settled.
-    // Keep its previous deadline. Use a short retry only without a valid reading.
-    static long busyUntil(long now,long saved,long seconds,int buffer,int retry){
-        if(seconds>0)return now+(seconds+buffer)*1000;
-        return saved>now?saved:now+retry*1000L;
+    // The screenshot, not the end of OCR or a later dialog, timestamps a clock.
+    // Unknown times may keep a known end, but must never invent a job duration.
+    static long busyUntil(long captured,long saved,long seconds){
+        return seconds>0?captured+seconds*1000L:saved>captured?saved:0;
     }
-    // Every selected queue has its own deadline, even if it has no job yet.
+    static boolean sameJob(String oldName,int oldLevel,String name,int level){
+        return (name.isEmpty()||oldName.isEmpty()||name.equals(oldName))
+                &&(level<=0||oldLevel<=0||level==oldLevel);
+    }
+    static boolean dueSoon(long left){
+        return left<=LEAD_MS+1000;
+    }
+    // Only this conversion applies the lead. The job and pause timers keep
+    // their own absolute deadlines so reconnects cannot subtract it twice.
     static long nextVisit(long now,long fallback,long... deadlines){
         long due=Long.MAX_VALUE;
         for(long time:deadlines)if(time>0)due=Math.min(due,time);
-        return due==Long.MAX_VALUE?now+fallback:Math.max(now+12000,due);
+        return due==Long.MAX_VALUE?now+fallback:Math.max(now,due-LEAD_MS);
     }
     static boolean viewport(int width,int height){
         // Minimum room for the centered upgrade sheet and a readable timer.
